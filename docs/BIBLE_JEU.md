@@ -1,0 +1,86 @@
+# AZIZ — La Lumière Dort · Bible du jeu
+
+Version documentaire 1.0 · 13 décembre 2026.
+
+> Cette bible consolide le concept et les règles décrits par les sources citées. Une fonction documentée n’est pas une nouvelle validation en jeu. Les pistes ajoutées pour la production sont signalées comme propositions ou critères.
+
+## 1. Concept et origine
+
+La demande initiale du 17 août 2026 repose sur une situation d’horreur égyptienne : **Aziz s’endort, la lumière disparaît, des menaces fantomatiques deviennent dangereuses et le joueur doit le réveiller**. Le jeu place l’exploration à Gizeh en 1926, à l’intérieur d’un temple relié au projecteur tenu en surface par Aziz. [S1–S3]
+
+La lumière est une relation de dépendance avec une personne, pas seulement une batterie. Il faut guider Aziz, entretenir sa vigilance et utiliser son faisceau pour comprendre le temple autant que pour survivre.
+
+Le dépôt de référence documente une reconstruction v1.2.0. Les extensions historiques de septembre — verticalité, natation, nouvelles expéditions — expriment une ambition retrouvée dans les échanges ; elles ne sont pas déclarées présentes sur cette branche sans vérification de leurs archives.
+
+## 2. Piliers
+
+- **Une lumière humaine et fragile** : vigilance, synchronisation et confiance comptent.
+- **Une optique compréhensible** : miroir, sceau et faisceau doivent montrer leurs relations.
+- **Des menaces à règles** : observer, écouter, éclairer ou détourner peut être plus utile qu’attaquer.
+- **Un passé à découvrir** : archives et souvenirs donnent du sens aux lieux.
+- **Des conséquences persistantes** : confiance et corruption contribuent aux conclusions.
+
+## 3. Boucle d’exploration
+
+Entrer dans une zone ; examiner le chemin de lumière ; maintenir le contact avec Aziz ; sécuriser un passage ; chercher une archive ou comprendre une inscription ; déplacer ou régler les éléments optiques ; ouvrir l’accès ; affronter la menace de la zone ; rejoindre un point de reprise.
+
+La tension vient du partage d’attention : observer la menace tout en surveillant l’état d’Aziz. Appeler avec **F** peut le réveiller, mais produit un bruit et engage un délai. Il faut décider quand éclairer, quand économiser et quand se déplacer. [S1–S2]
+
+## 4. Lumière et ressources
+
+| Outil ou mode | Usage documenté | Contrainte |
+|---|---|---|
+| Balayage | Faisceau large révélant glyphes et souvenirs | Lecture plutôt que concentration |
+| Focalisé | Charge sceaux et miroirs, agit sur certaines présences | Visée plus étroite |
+| Rempart | Protection rapprochée | Fatigue Aziz |
+| Lampe personnelle | Source d’appoint à huile | Ressource distincte du projecteur |
+| Magnésium | Réponse proche contre une menace visible | Ne doit pas agir partout sans cible |
+
+Vigilance, synchronisation, confiance et corruption sont des états distincts. L’interface et les dialogues doivent expliquer ce qu’un choix modifie. Les codes ne doivent pas être confondus : **Soleil—Silence—Soleil** concerne la communication ; **Soleil—Souffle—Silence** une énigme de pierres. [S2]
+
+## 5. Menaces et contre-jeu
+
+Les six familles ont des règles différentes : les **Ouchebtis** s’arrêtent dans la lumière ; les **Scarabs** drainent et fuient le cône ; le **Chacal** recherche le bruit et la dernière position connue ; le **Scribe** se déplace lorsqu’il n’est pas observé ; l’**Enfant voilé** imite Aziz ; le **Pharaon** reste invulnérable avant la convergence. [S2]
+
+Le joueur doit pouvoir découvrir une règle avant d’en subir une sanction forte. **Critère** : montrer la différence entre le vrai appel d’Aziz et une imitation par des indices cohérents, accessibles aussi sans son. Une menace qui perd la trace ne doit pas conserver une connaissance omnisciente du joueur.
+
+## 6. Campagne, énigmes et conclusions
+
+Le contrat v1.2.0 comprend **six chapitres, 89 interactifs, six familles de menaces, 18 archives, 16 succès, trois difficultés et quatre fins**. Il décrit un périmètre de contenu ; aucun de ces nombres ne constitue une mesure de finition. [S1]
+
+Les familles d’énigmes comprennent sceaux, orientation de miroirs, séquences de pierres, souvenirs, pylônes et convergence finale. La séquence des cinq pylônes **I / III / V / II / IV** relève du guide de solution ; le jeu doit présenter les indices qui permettent de la comprendre, pas demander de lire la bible pour avancer.
+
+Les quatre fins dépendent des états persistants de l’expédition. **Priorité documentaire** : consigner les seuils et conditions exacts dans les règles et les relier aux scènes, pour éviter une conclusion arbitraire ou une condition impossible à satisfaire.
+
+## 7. Monde, narration et direction artistique
+
+Le cadre archéologique doit donner une fonction aux puits, salles, récepteurs solaires et espaces cérémoniels. Les souvenirs ne servent pas uniquement à remplir un compteur : ils expliquent la menace et changent la compréhension du lieu.
+
+La présentation est une horreur **2.5D**. **Proposition artistique** : différencier chaque chapitre par architecture, matériau et circulation lumineuse ; rendre visibles la source, les rebonds et le point reçu ; utiliser une palette de pierre, poussière et lumière solaire, avec une corruption identifiable.
+
+Les voix d’Aziz, échos et sons de menace doivent soutenir la localisation. La synthèse vocale reste facultative avec secours français local ; aucun puzzle essentiel ne dépend d’une disponibilité de voix distante.
+
+## 8. Interface, accessibilité et sauvegarde
+
+Journal et archives doivent révéler uniquement les informations découvertes. Les réglages documentés incluent réduction des flashes et calibration ; les trois difficultés doivent modifier des contraintes lisibles. Clavier et tactile doivent donner accès aux mêmes actions. [S1–S2]
+
+Points de contrôle, reprise au début de zone et sauvegarde JSON permettent de poursuivre l’expédition. L’import demande une confirmation et doit être validé avant remplacement. **Critère** : restaurer correctement miroirs, sceaux, archives, états d’Aziz et variables de fin ; ne pas créer un puzzle insoluble après reprise.
+
+## 9. Feuille de route
+
+1. Cartographier les six chapitres et leurs réseaux lumineux.
+2. Relier chaque énigme à un indice situé avant son verrou.
+3. Vérifier les six règles de menace dans leurs lieux réels.
+4. Parcourir les quatre conclusions et les conditions de corruption/confiance.
+5. Contrôler une reprise avant et après chaque énigme majeure.
+6. Comparer les archives historiques avant toute réintégration de natation, verticalité ou nouvelles expéditions.
+
+Cette bible ne prétend pas avoir retrouvé l’archive historique initiale non disponible lors de la reconstruction. Elle conserve sa provenance déclarée et sépare les extensions évoquées de la branche actuelle.
+
+## Sources
+
+- [S1 — Présentation et contrat de contenu](https://github.com/darknigthmare/aziz-la-lumiere-dort/blob/main/README.md).
+- [S2 — Guide du joueur](https://github.com/darknigthmare/aziz-la-lumiere-dort/blob/main/docs/GUIDE_DU_JOUEUR.md).
+- [S3 — Provenance de la reconstruction](https://github.com/darknigthmare/aziz-la-lumiere-dort/blob/main/SOURCE_PROVENANCE.md).
+- Échanges des 17 août et 16 septembre 2026 : dépendance à Aziz, puis demandes d’expéditions et de verticalité ; état historique distingué ci-dessus.
+
