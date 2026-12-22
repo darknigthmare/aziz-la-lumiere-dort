@@ -255,11 +255,16 @@
     }
   }
 
-  // Le Puits des voix : un conduit de cuivre par pierre, de la margelle jusqu'à elle.
-  function planConduits(level) {
+  // Conduits de cuivre. Puits : un par pierre, depuis la margelle. Palais : une rainure mène d'un pylône au suivant, sous le futur rayon.
+  function planConduits(level, beam) {
+    if (level.kind === 'pylon') return beam.chain.map((id, index) => ({ id, slot: 3 + level.sequence[index], points: beam.legs[index] }));
     const well = level.decor.find(item => item.type === 'well');
     return !well ? [] : level.objects.filter(item => item.type === level.kind).map((stone, slot) => ({ id: stone.id, slot, points: traceBeam(level, well, stone, [1, 3, 2][slot]) }));
   }
+
+  // Un appel coûte d'autant plus de confiance qu'Aziz tenait bien ; la rassurer rapporte de moins en moins.
+  const callCost = wake => wake < 28 ? .9 : -clamp((finite(wake, 0) - 28) / 36, .2, 2);
+  const trustGain = (amount, trust) => amount * clamp((100 - finite(trust, 0)) / 50, 0, 1);
 
   const COUNTS = ['zéro', 'une', 'deux', 'trois', 'quatre', 'cinq', 'six', 'sept', 'huit', 'neuf', 'dix'];
   const times = count => `${COUNTS[count] || count} fois`;
@@ -268,7 +273,7 @@
   // L'épilogue ne raconte que ce qui a été joué ; il lit la fin choisie par endingKey et ne la change jamais.
   function epilogue(key, closing, aziz = {}, campaign = {}, events = {}, archives = 0) {
     const count = name => Math.max(0, Math.floor(finite(campaign[name], 0)));
-    const errors = count('puzzleErrors'), wakes = count('revives'), deaths = count('deaths');
+    const errors = count('puzzleErrors'), wakes = count('revives'), deaths = count('deaths'), burnt = count('rayKills');
     const responses = events.responses || [], veils = responses.filter(id => id.startsWith('veil:')).length;
     const memories = ['le jasmin', 'le cerf-volant', 'la berceuse', 'la lampe'].filter((name, index) => responses.some(id => id.startsWith('memory:') && id.endsWith(`-${index + 1}`)));
     const failed = endingReport(aziz, campaign).find(item => !item.ok)?.label;
@@ -286,6 +291,7 @@
       ],
       [
         !wakes ? 'Vous n’avez jamais eu à le tirer du sommeil.' : `${capital(times(wakes))}, un appel ou une cloche l’a rendu à la manivelle.`,
+        burnt ? `${capital(times(burnt))}, le rayon a défait ce qui vous attendait dans l’ombre.` : '',
         !deaths ? 'Le noir ne vous a pas pris.' : `${capital(times(deaths))}, le noir vous a pris, et le rayon vous a rendu au dernier seuil éclairé.`,
         archives ? `Votre carnet garde ${archives > 1 ? `${archives} archives` : 'une archive'} de ceux qui n’avaient personne là-haut.` : 'Votre carnet ne garde aucune archive de ceux qui vous ont précédé.'
       ],
@@ -327,6 +333,8 @@
     planBeam,
     strayBeam,
     planConduits,
+    callCost,
+    trustGain,
     epilogue,
     LAMP,
     spotlight,

@@ -96,8 +96,16 @@
   }
 
   // Les trois signes du Puits : plume du souffle, lèvres closes du silence, disque du soleil.
+  // Une couleur par pylône du Palais, de I à V.
+  const PYLON_COLORS = Object.freeze(['#ffb050', '#6f9ff0', '#fff2b0', '#c48cf0', '#f0683c']);
+
+  // Enseignes : plume, lèvres closes, soleil ; au-delà, un disque et autant de traits que le rang du pylône.
   function emblem(context, x, y, size, slot, color) {
-    if (slot === 0) { ellipse(context, x, y - size * .1, size * .32, size * .9, color); line(context, [[x, y - size * .7], [x, y + size]], '#1b1712'); }
+    if (slot > 2) {
+      ellipse(context, x, y - size * .45, size * .3, size * .3, color);
+      for (let bar = 0; bar < slot - 2; bar++) line(context, [[x + (bar - (slot - 3) / 2) * size * .32, y], [x + (bar - (slot - 3) / 2) * size * .32, y + size * .8]], color);
+    }
+    else if (slot === 0) { ellipse(context, x, y - size * .1, size * .32, size * .9, color); line(context, [[x, y - size * .7], [x, y + size]], '#1b1712'); }
     else if (slot === 1) { line(context, [[x - size * .8, y], [x - size * .3, y + size * .14], [x + size * .3, y + size * .14], [x + size * .8, y]], color); line(context, [[x, y - size * .8], [x, y + size]], color); }
     else {
       ellipse(context, x, y, size * .5, size * .5, color);
@@ -251,8 +259,8 @@
       pedestal(context, .42);
       path(context, [[-.14, -.08], [-.09, -.88], [0, -1.02], [.09, -.88], [.14, -.08]], stone, brass);
       path(context, [[0, -.98], [.09, -.87], [.135, -.08], [0, -.08]], '#40372b');
-      for (let tier = 0; tier < 3; tier++) {
-        const y = -.32 - tier * .19;
+      for (let tier = 0; tier <= (sprite.sequenceSlot ?? 2); tier++) {
+        const y = -.26 - tier * .13;
         line(context, [[-.065, y], [0, y - .035], [.065, y]], accent);
       }
     } else if (kind === 'bell') {
@@ -458,7 +466,7 @@
     }
     // Conduits du Puits, seulement là où le joueur est passé.
     for (const { slot, points } of conduits) {
-      context.fillStyle = ['#63c9c4', '#b9a7e0', '#d99b3a'][slot];
+      context.fillStyle = ['#63c9c4', '#b9a7e0', '#d99b3a', ...PYLON_COLORS][slot];
       points.slice(1).forEach((to, index) => {
         const from = points[index], length = Math.hypot(to.x - from.x, to.y - from.y);
         for (let at = 0; at <= length; at += .5) { const x = from.x + (to.x - from.x) * at / length, y = from.y + (to.y - from.y) * at / length; if (seen.has(Math.floor(y) * level.w + Math.floor(x))) context.fillRect(x - .11, y - .11, .22, .22); }
@@ -479,6 +487,6 @@
     context.restore();
   }
 
-  return Object.freeze({ drawAziz, drawSurvey, ENDING_SCENES, WORLD, PROPS, ENEMIES, propMetrics, enemyMetrics, enemyPose, createCamera, projectSprite,
+  return Object.freeze({ PYLON_COLORS, drawAziz, drawSurvey, ENDING_SCENES, WORLD, PROPS, ENEMIES, propMetrics, enemyMetrics, enemyPose, createCamera, projectSprite,
     sceneFilter, drawProp, viewmodelLayout, drawViewmodel });
 });

@@ -3,8 +3,8 @@
 // BEGIN GENERATED RELEASE
 const RELEASE = {
   "version": "1.2.0",
-  "revision": "r6-371cb7b41f60",
-  "fingerprint": "371cb7b41f6063382b7be01ea1cef94e3c443ba34a8a7bc40db8ecc4a48c4e22",
+  "revision": "r6-315dbe3a09f1",
+  "fingerprint": "315dbe3a09f1bb8c11638f581a90e83e7b3318490f96f951707a1a4e4e3ddfa4",
   "files": [
     {
       "url": "/assets/aziz-giza-1926-keyart.webp",
@@ -44,27 +44,27 @@ const RELEASE = {
     },
     {
       "url": "/src/data.js",
-      "sha256": "9279e723fa4c38f35df55f1b64ca3aedfb8c56ab03ec14231ec480b6dce54f49"
+      "sha256": "2395343993a1c0fc4a26f6b04a19ea73a9b7fde2ce58db5ac99a502467960280"
     },
     {
       "url": "/src/game.js",
-      "sha256": "4c6212ff5b55b94bb2f78752efe293d735d585a41eb9b787a7bb56d628648397"
+      "sha256": "be666d5a27aaaa18d9691ee2c632a55ce5f60f6611a75bac3528f9f79ddf2a28"
     },
     {
       "url": "/src/mechanics.js",
-      "sha256": "19476ab880d54b45306e7d2070f96e400c5c81d3401fd452b9116dd473b5df85"
+      "sha256": "da5bc7021ea49183951ed00844f917793d0214a4f71c237e1325eeabe2dc6acd"
     },
     {
       "url": "/src/release.js",
-      "sha256": "b4594fc551fa3cbc2405f761744971ab2039be92b90980a0bad84852bdb4008c"
+      "sha256": "622fc2dd069a1ff2fe23c76386d9d7788e9dad4429432b3ce4544317f38b7906"
     },
     {
       "url": "/src/renderer.js",
-      "sha256": "dcc991ccb94a0ede8753a3882b631e3e75ab975e38be54f135e8bbd8d6535b88"
+      "sha256": "b7aad78a3f16c67b0b713a747a4430c360202f784ce2cf1e4cd86b41e39ff138"
     },
     {
       "url": "/src/shaders.js",
-      "sha256": "5e1c09634a5d0d599704ed518752cf6b17b1e0ac280f410c4148c4d5f89dc627"
+      "sha256": "f09317e2dbfca537f57752e176803ad42e84ae472d7354269f2e3779a70086f9"
     },
     {
       "url": "/src/styles.css",
@@ -72,7 +72,7 @@ const RELEASE = {
     },
     {
       "url": "/src/visuals.js",
-      "sha256": "33707c586b21bbf438305462cf7c439f91f7e9cd37dc9f2ed62a61e1e925fa82"
+      "sha256": "792a1023f2a03b42d7de1433e7a08a7f696a625ae03bf80d2ade1a859482530d"
     }
   ]
 };

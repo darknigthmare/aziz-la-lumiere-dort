@@ -83,7 +83,7 @@ test('Miroirs : tourner le cuivre vers une menace la brûle', () => {
   const { from, to } = game.beam.segments.at(-1);
   Object.assign(enemy, { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 });
   game.level.enemies = [enemy];
-  assert.match(game.strayFind(mirror).text, /brûle/);
+  assert.match(game.strayFind(mirror, mirror.orientation).text, /brûle/);
   const health = enemy.health;
   game.updateEnemies(DT, { enemySense: 1, enemySpeed: 1, damage: 1, battery: 1 });
   assert.ok(enemy.health < health);

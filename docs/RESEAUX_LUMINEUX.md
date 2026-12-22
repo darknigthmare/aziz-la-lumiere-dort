@@ -47,11 +47,11 @@ Document produit par `node scripts-network.mjs`. Contient la solution des énigm
 #          ·#  O  O  O  #
 #  O  O  O ··········   #
 #           #  O  O ·O  #
-#           #       1   #
+#           #       1  !#
 ####O#########O#####V####
 #     #           # ·   #
 #     # ~~~~~~~~~ # ·   #
-#  4··V·····~~~~~ O ·!  #
+#  4··V·····~~~~~ O ·   #
 #     # ~~~·~~~~~ # ·   #
 #     #    ·      # ··· #
 ##O####O   ·O    O####·##
@@ -63,8 +63,8 @@ Document produit par `node scripts-network.mjs`. Contient la solution des énigm
 ###·#######· ########O###
 #············V·······   #
 #··O  O  O   # O  O ·O  #
-#·3        # #      ·   #
-#  O  O  O #!# O  O ·O  #
+#·3      ! # #      ·   #
+#  O  O  O # # O  O ·O  #
 #          # #    O ··X #
 #########################
 ```
@@ -202,9 +202,9 @@ Document produit par `node scripts-network.mjs`. Contient la solution des énigm
 #      #           #  ·   #
 #      # O O   O O #  ·   #
 #·2    #           #  ··1·#
-#··················V······#
-#· !   # ~       ~ #   !  #
-#···   # ~ O   O ~ #      #
+#·····!············V······#
+#·     # ~       ~ #      #
+#···   # ~ O   O ~ #    ! #
 ###·#### ~   !   ~ ####O###
 #  ·   # ~ O   O ~ #      #
 #  ·   # ~       ~ #      #
