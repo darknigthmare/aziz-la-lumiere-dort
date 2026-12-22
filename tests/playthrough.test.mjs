@@ -1,0 +1,103 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createGame, environment } from './helpers/runtime.mjs';
+
+// Joueur automatique : il n'agit que par les touches et le regard, comme une personne.
+// Il prouve que les plans se terminent avec les vraies règles, pas que le jeu est agréable.
+const DT = 1 / 30, SENSITIVITY = 1;
+const wrap = angle => Math.atan2(Math.sin(angle), Math.cos(angle));
+
+function play(difficulty, { limit = 5400 } = {}) {
+  const env = environment(), game = createGame(env, 0, difficulty), { Mechanics } = env;
+  // Tirages reproductibles dans le contexte isolé du jeu.
+  let seed = 7;
+  env.Game.constructor('random', 'Math.random = random')(() => (seed = seed * 16807 % 2147483647) / 2147483647);
+  game.profile.options.sensitivity = SENSITIVITY;
+  const held = new Set(), pressed = new Set(), report = [];
+  Object.assign(game.input, {
+    down: (...codes) => codes.some(code => held.has(code)),
+    take: (...codes) => { const hit = codes.find(code => pressed.has(code)); return hit ? pressed.delete(hit) : false; }
+  });
+  let chapter = -1, since = 0, time = 0, stuck = 0, deaths = 0, goal = null, planned = -1, path = [], tick = 0, fleeing = false;
+  const note = () => ({ chapter: game.level.id, seconds: Math.round(time - since), hits: game.chapterStats.hits, health: Math.round(game.player.health), deaths: game.stats.deaths - deaths });
+
+  while (game.mode !== 'ending' && time < limit) {
+    if (game.mode === 'dying') { env.timers.splice(0).forEach(run => run()); continue; }
+    if (chapter !== game.chapterIndex) { chapter = game.chapterIndex; since = time; deaths = game.stats.deaths; }
+    const { player, aziz, level } = game, before = note(), at = { x: player.x, y: player.y };
+    held.clear(); pressed.clear();
+    const reach = point => Math.hypot(point.x - player.x, point.y - player.y);
+    const sees = point => game.hasLineOfSight(player.x, player.y, point.x, point.y);
+    let aim = null, walk = null, want = level.kind === 'echo' || level.kind === 'memory' ? 'sweep' : 'focus';
+
+    // Le Pharaon est invulnérable avant les miroirs, mais plus lent que la marche : on le contourne.
+    const hunter = level.finale && !game.objectiveComplete && level.enemies.find(enemy => enemy.type === 'pharaoh');
+    if (hunter) fleeing = reach(hunter) < (fleeing ? 5 : 2.4);
+    const route = (target, grid = hunter ? level.grid.map((row, y) => row.map((cell, x) => Math.hypot(x + .5 - hunter.x, y + .5 - hunter.y) < 1.6 && reach({ x: x + .5, y: y + .5 }) > .8 ? 1 : cell)) : level.grid) => Mechanics.findGridRoute(grid, player, target).path;
+    const left = type => level.objects.filter(object => object.type === type && !object.done);
+    const nearest = list => list.sort((a, b) => a.route - b.route)[0];
+    const routed = list => list.map(object => Object.assign(object, { route: route(object).length || 999 }));
+    if (!goal || goal.done || planned !== game.chapterIndex + game.objectiveCount || tick % 6 === 0 && !fleeing) {
+    planned = game.chapterIndex + game.objectiveCount;
+    if (!game.objectiveComplete && level.sequence?.length) goal = level.objects.find(object => object.type === level.kind && object.sequenceSlot === level.sequence[game.objectiveCount]);
+    else if (!game.objectiveComplete) goal = nearest(routed(left(level.kind)));
+    if (player.battery < 45 && left('oil').length) goal = nearest(routed(left('oil')));
+    if (game.objectiveComplete) goal = nearest(routed(left('archive'))) || level.exit;
+    }
+    const boss = level.finale && game.objectiveComplete && level.enemies.find(enemy => enemy.type === 'pharaoh' && enemy.alive);
+    if (boss) { goal = boss; want = 'focus'; }
+    if (goal.type === 'mirror' && !goal.revealed || goal.type === 'finalMirror' && !goal.revealed) want = 'sweep';
+
+    if (hunter && fleeing) {
+      const refuge = [level.start, level.exit, ...level.objects].map(point => ({ point, gap: Math.hypot(point.x - hunter.x, point.y - hunter.y), steps: route(point).length })).filter(item => item.steps).sort((a, b) => b.gap - b.steps * .5 - a.gap + a.steps * .5)[0];
+      if (refuge && tick % 30 === 0 || goal.id === hunter.id) goal = refuge?.point || goal;
+      held.add('ShiftLeft');
+    }
+    const threat = level.enemies.filter(enemy => enemy.alive && sees(enemy) && (enemy.type !== 'pharaoh' || game.objectiveComplete)).sort((a, b) => reach(a) - reach(b))[0];
+    const waiting = goal && !fleeing && goal !== level.exit && goal !== boss && reach(goal) < 1.2 && sees(goal);
+    if (threat && !fleeing && reach(threat) < 4.5 && !game.ritual && game.challenge?.type !== 'memory') {
+      // Brûler la menace, reculer si elle colle, magnésium en dernier recours.
+      aim = threat;
+      if (reach(threat) < 1.6 && Math.abs(wrap(Math.atan2(threat.y - player.y, threat.x - player.x) - player.a)) < .4) held.add('KeyS');
+      if (reach(threat) < 1.1 && !(threat.stun > 0) && player.flashes > 0) pressed.add('Space');
+      if (threat.type === 'pharaoh') want = 'focus';
+    } else if (waiting) {
+      aim = goal;
+      if (Math.abs(wrap(Math.atan2(goal.y - player.y, goal.x - player.x) - player.a)) < .1) {
+        const ready = goal.type !== level.kind || Mechanics.canOperateObjective(level.kind, aziz).ok || want === 'sweep' && aziz.mode === 'sweep';
+        if (game.challenge?.type === 'memory') { if (game.callCooldown <= 0) pressed.add('KeyF'); }
+        else if (ready && !game.ritual && tick % 8 === 0) pressed.add('KeyE');
+      }
+    } else {
+      if (tick % 6 === 0 || !path.length) path = route(goal);
+      // La case occupée fait partie du chemin : y revenir ferait osciller.
+      while (path.length && (reach(path[0]) < .15 || path.length > 1 && reach(path[1]) < 1.02)) path.shift();
+      walk = path[0] || goal;
+      aim = walk;
+    }
+    if (game.challenge?.type === 'veil') { if (game.signalCooldown <= 0) pressed.add('KeyC'); }
+    else if (aziz.mode !== want && !game.ritual && !game.challenge && game.elapsed - game.lastSignal > 1.5) pressed.add('KeyC');
+    if (!game.challenge && aziz.wake < 45 && game.callCooldown <= 0) pressed.add('KeyF');
+    if (!player.lampOn && player.battery > 0) pressed.add('KeyL');
+
+    const turn = wrap(Math.atan2(aim.y - player.y, aim.x - player.x) - player.a);
+    game.input.turn = Math.max(-.16, Math.min(.16, turn)) / SENSITIVITY;
+    if (walk && Math.abs(turn) < .35) held.add('KeyW');
+    game.update(DT);
+    time += DT; tick++;
+    if (chapter !== game.chapterIndex || game.mode === 'ending') report.push(before);
+    stuck = walk && Math.hypot(game.player.x - at.x, game.player.y - at.y) < .001 ? stuck + DT : 0;
+    assert.ok(stuck < 6, `bloqué dans ${level.id} vers ${goal.id || 'sortie'} en ${player.x.toFixed(2)},${player.y.toFixed(2)}`);
+  }
+  return { game, report, time };
+}
+
+for (const difficulty of ['exploration', 'expedition', 'eclipse']) {
+  test(`campagne complète jouable au clavier : ${difficulty}`, () => {
+    const { game, report } = play(difficulty);
+    assert.equal(game.mode, 'ending', `arrêt dans ${game.level.id} : ${JSON.stringify(report)}`);
+    assert.equal(report.length, 6);
+    assert.equal(game.profile.archives.length, 18);
+    assert.equal(game.stats.deaths, 0);
+  });
+}

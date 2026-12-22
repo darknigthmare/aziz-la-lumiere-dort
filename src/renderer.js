@@ -404,12 +404,13 @@
       const columns = this.columns.map(item => ({ ...item, distance: Math.hypot(item.x - player.x, item.y - player.y), dimensions: { width: .74, height: 1.2 } }))
         .filter(item => item.distance < 6).sort((a, b) => a.distance - b.distance).slice(0, 10 - occluders.length);
       occluders.push(...columns);
+      occluders.sort((a, b) => a.distance - b.distance);
       const pack = (items, map) => { const array = new Float32Array(items); return map(array), array; };
       const glows = state.sprites.filter(sprite => sprite.glow).sort((a, b) => a.distance - b.distance).slice(0, 8);
       this.shared = {
         ...sky, uMoonDir: moonDir, uSunDir: sunDir, uMoonColor: moonColor, uBolt: [still ? 0 : lightning.intensity, lightning.azimuth, lightning.id % 97, 0],
         uDust: weather.dust, uTime: calm ? 0 : elapsed % 3600, uNoise: this.noise, uGlyph: this.glyphs, uMoonT: (1 - weather.cover * .55) * (1 - weather.dust * .55),
-        uCam: cam, uFwd: forward, uView: [width, height, camera.focal, camera.horizon], uGrid: [level.w, level.h], uMap: this.map, uRoof: this.roof, uPool: this.pool, uPoolOn: this.poolCells.length ? 1 : 0, uRoofOpen: this.roofOpen, uJitter: jitter,
+        uCam: cam, uFwd: forward, uView: [width, height, camera.focal, camera.horizon], uGrid: [level.w, level.h], uMap: this.map, uRoof: this.roof, uPool: this.pool, uPoolOn: this.poolCells.some(cell => Math.hypot(cell.x - player.x, cell.y - player.y) < 11) ? 1 : 0, uRoofOpen: this.roofOpen, uJitter: jitter,
         uLamp: [player.lampOn && player.battery > 0 ? flicker * (.72 + .28 * Math.min(1, player.battery / 35)) : 0, 0, 0, 0],
         uProj: [projector.online ? projector.link / 100 * projector.power * unstable * 1.05 : 0, projector.cone, projector.range, 0], uProjTint: [...linear(projector.tint), 1],
         uAim: [forward[0] / norm, forward[1] / norm, slope / norm],
@@ -430,7 +431,7 @@
       const passes = this.giWarm > 0 ? 4 : 1;
       for (let pass = 0; pass < passes; pass++) {
         const output = gi === giTargets[0] ? giTargets[1] : giTargets[0];
-        this.draw('gi', { uGi0: gi.textures[0], uGi1: gi.textures[1], uRays: tier.giRays, uGiBlend: this.giWarm > 0 ? .25 : .07, uFrame: this.frame % 1024 + pass * .37 }, output);
+        this.draw('gi', { uGi0: gi.textures[0], uGi1: gi.textures[1], uRays: tier.giRays, uGiBlend: this.giWarm > 0 ? .25 : .13, uFrame: this.frame % 1024 + pass * .37 }, output);
         gi = output;
       }
       if (passes % 2 === 0) { const other = gi === giTargets[0] ? giTargets[1] : giTargets[0]; this.draw('gi', { uGi0: gi.textures[0], uGi1: gi.textures[1], uRays: tier.giRays, uGiBlend: .25, uFrame: this.frame % 1024 + 7.7 }, other); gi = other; }
@@ -457,7 +458,7 @@
 
       // 3. Brume, faisceaux, pluie et poussière.
       const volume = this.target('volume', w, h);
-      this.draw('volume', { uScene: surface.texture, uSteps: tier.steps, uFogDensity: .018 + weather.fog * .06, uParticles: calm ? 0 : 1 }, volume);
+      this.draw('volume', { uScene: surface.texture, uSteps: tier.steps, uFogDensity: .018 + weather.fog * .06, uParticles: calm ? 0 : 1, uOccN: Math.min(4, occluders.length) }, volume);
 
       // 4. Accumulation temporelle à la résolution de sortie.
       const history = this.target(`history${this.frame & 1}`, width, height), output = this.target(`history${1 - (this.frame & 1)}`, width, height);
@@ -498,7 +499,7 @@
       const steps = Math.round(Math.max(28, Math.min(tier.objectSteps * 1.2, 24 + pixels * .32)));
       this.draw(`object:${type}`, {
         uRect: [x(sprite.left - padX), y(sprite.baseY + padY + sprite.scale * sunk), x(sprite.right + padX), y(sprite.top - padY)],
-        uObject: [sprite.x, sprite.y, -sunk, 0], uHeight: dimensions.height, uRadius: Math.hypot(dimensions.width * .62, dimensions.height * .5, type === 'jackal' ? .34 : sprite.decor ? .30 : 0) + .05,
+        uObject: [sprite.x, sprite.y, -sunk, 0], uHeight: dimensions.height, uHalf: [dimensions.width * .62 + .06, type === 'jackal' ? .46 : type === 'guardian' ? .48 : .30],
         uYaw: Number.isFinite(sprite.facing) ? sprite.facing : radial ? sprite.x * 1.7 : Math.atan2(player.y - sprite.y, player.x - sprite.x), uAccent: linear(sprite.enemy ? '#a8602c' : sprite.color),
         uS0: [sprite.orientation || 0, sprite.revealed ? sprite.targetOrientation || 0 : -1, sprite.done && !['archive', 'oil', 'flash'].includes(sprite.type) ? 1 : 0, sprite.active ? 1 : 0],
         uS1: [sprite.progress || 0, !sprite.done && sprite.attempts > 0 && sprite.orientation !== sprite.targetOrientation ? 1 : 0, sprite.open || (sprite.type === 'door' && (sprite.done || sprite.used)) || ['chase', 'investigate'].includes(sprite.state) ? 1 : 0, options.reduceMotion ? 0 : state.elapsed % 3600],

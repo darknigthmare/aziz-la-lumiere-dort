@@ -46,6 +46,9 @@ AZIZ n'embarque ni Lumen, ni Nanite, ni Unreal Engine.
   combine réfraction, absorption selon l'épaisseur, reflets de l'image puis reflets
   tracés, Fresnel et poussière de rive ; les caustiques éclairent le fond et les murs.
 - **Colonnes.** Fûts papyriformes tracés avec les murs ; elles arrêtent lumière et regard.
+- **Coût.** Une sonde sur deux est recalculée par image, les rebonds traitent les colonnes
+  comme des cylindres, la brume ne teste que quatre occultants et chaque objet est tracé
+  dans une boîte ajustée à son volume.
 
 ## Plans des chapitres
 
@@ -71,6 +74,8 @@ est facultatif : aucune interaction n'en dépend.
 
 `tests/atmosphere.test.mjs` couvre météo, brèches, régulateur, bascule et sauvegarde.
 `tests/level-design.test.mjs` couvre plans, accès à pied sec, boucles et eau.
+`tests/playthrough.test.mjs` fait terminer la campagne par un joueur automatique, au
+clavier, dans les trois difficultés. Il prouve l'absence de blocage, pas l'équilibrage.
 Les shaders ont été compilés et les images contrôlées dans Chromium avec un GPU
 logiciel (SwiftShader). La fluidité sur cartes graphiques et téléphones réels, ainsi
 que Safari et Firefox, **n'ont pas été mesurés**.
