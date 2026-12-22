@@ -80,7 +80,7 @@ test('Régulateur : dégrade sous charge, se replie en dernier recours et respec
 });
 
 test('Rendu 3D : chaque famille du contrat possède son volume', () => {
-  const types = new Set(['exit', ...Data.CHAPTERS.flatMap(level => [...level.objects, ...level.enemies, ...level.decor].map(entity => entity.type))]);
+  const types = new Set(['exit', ...Data.CHAPTERS.flatMap(level => [...level.objects, ...level.enemies, ...level.decor, ...level.gates].map(entity => entity.type))]);
   for (const type of types) {
     const family = Shaders.family(type);
     assert.ok(type === family || ['door', 'exit'].includes(type), `${type} utilise un repli`);
@@ -173,4 +173,15 @@ test('Options : « Cinématique » est conservée, une valeur inconnue revient �
   const env = environment(), storage = new env.Storage();
   assert.equal(storage.normalizeProfile({ options: { quality: 'ultra' } }).options.quality, 'ultra');
   assert.equal(storage.normalizeProfile({ options: { quality: 'x' } }).options.quality, 'auto');
+});
+
+test('Rendu 3D : chaque chose visible dans un temple a son programme préparé', () => {
+  Data.CHAPTERS.forEach((_, index) => {
+    const game = createGame(environment(), index), ready = Shaders.families(game.level);
+    game.gpu = {};
+    for (const item of [...game.level.objects, ...game.level.decor, ...game.level.gates, ...game.level.enemies]) {
+      Object.assign(game.player, { x: item.x - .8, y: item.y, a: 0 });
+      for (const sprite of game.visibleSprites({ width: 640, height: 360, focal: 400, horizon: 180, eyeHeight: .65, nearPlane: .06, viewDistance: 17 })) assert.ok(ready.includes(Shaders.family(sprite.type)), sprite.type);
+    }
+  });
 });

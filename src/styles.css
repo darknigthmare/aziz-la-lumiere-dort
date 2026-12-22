@@ -227,3 +227,8 @@ body.large-text{font-size:inherit}
 @media (pointer:coarse),(max-width:740px){#message-stack{top:26%}}
 @media (max-height:620px){#ending-scene{max-height:24vh}}
 @media (max-height:480px) and (orientation:landscape){#message-stack{top:33%}}
+#ending-reasons{color:#c9b28a;font-size:.75rem;line-height:1.6}
+.survey{margin:1rem 0}
+.survey[hidden]{display:none}
+.survey canvas{display:block;width:100%;max-width:640px;height:auto;margin:auto;border:1px solid #5b4025}
+.survey figcaption{padding-top:.5rem;color:#a89270;font-size:.75rem;line-height:1.5}

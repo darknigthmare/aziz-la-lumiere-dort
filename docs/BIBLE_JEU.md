@@ -40,6 +40,8 @@ La tension vient du partage d’attention : observer la menace tout en surveilla
 
 **Le rayon relie le temple.** Il descend de la première brèche et n’atteint un mécanisme que si le précédent est accompli ; accomplir le dernier l’envoie sur la sortie. Un mécanisme hors du rayon ne répond pas, un miroir mal tourné le perd contre un mur. Les suites sonores et rituelles n’affichent pas leur prochain élément, pour ne pas donner la solution. Le joueur placé dans le rayon renvoie un faisceau 35 % plus fort ; une menace qui le traverse brûle, sauf le Pharaon avant la convergence.
 
+**Le rayon ouvre le temple.** Des herses d’ombre, marquées d’un œil fermé, coupent chaque plan en zones. Rien ne les force : elles se défont quand le rayon les traverse. Accomplir un mécanisme éclaire donc la zone suivante, avec sa menace et ses ressources, et crée un point de reprise. Des colonnades laissent apercevoir la zone d’après, jusqu’au Pharaon derrière la sienne. Dans les salles à séquence, seule la sortie est fermée, pour ne pas trahir l’ordre. Les six réseaux sont dessinés dans [RESEAUX_LUMINEUX.md](RESEAUX_LUMINEUX.md) (solutions incluses).
+
 Vigilance, synchronisation, confiance et corruption sont des états distincts. L’interface et les dialogues doivent expliquer ce qu’un choix modifie. Les codes ne doivent pas être confondus : **Soleil—Silence—Soleil** concerne la communication ; **Soleil—Souffle—Silence** une énigme de pierres. [S2]
 
 ## 5. Menaces et contre-jeu
@@ -47,6 +49,8 @@ Vigilance, synchronisation, confiance et corruption sont des états distincts. L
 Les six familles ont des règles différentes : les **Ouchebtis** s’arrêtent dans la lumière ; les **Scarabs** drainent et fuient le cône ; le **Chacal** recherche le bruit et la dernière position connue ; le **Scribe** se déplace lorsqu’il n’est pas observé ; l’**Enfant voilé** imite Aziz ; le **Pharaon** reste invulnérable avant la convergence. [S2]
 
 Le joueur doit pouvoir découvrir une règle avant d’en subir une sanction forte. **Critère** : montrer la différence entre le vrai appel d’Aziz et une imitation par des indices cohérents, accessibles aussi sans son. Une menace qui perd la trace ne doit pas conserver une connaissance omnisciente du joueur.
+
+**Mise en œuvre.** À la première rencontre, la règle de la famille s’affiche et entre au journal ; en Éclipse, seul son nom est annoncé et la règle se lit au journal. Le premier coup d’une famille encore inconnue est réduit de moitié. Pendant une imitation, la vignette d’Aziz indique « IL SE TAIT » et le texte donne la direction de la voix ; quand il parle vraiment, elle indique « IL RÉPOND ».
 
 ## 6. Campagne, énigmes et conclusions
 
@@ -56,9 +60,20 @@ Les familles d’énigmes comprennent sceaux, orientation de miroirs, séquences
 
 Les quatre fins dépendent des états persistants de l’expédition. **Priorité documentaire** : consigner les seuils et conditions exacts dans les règles et les relier aux scènes, pour éviter une conclusion arbitraire ou une condition impossible à satisfaire.
 
+Conditions exactes, évaluées dans cet ordre au seuil du trône, une fois le Pharaon banni :
+
+| Fin | Condition |
+|---|---|
+| L’Aube véritable | Confiance ≥ 72, corruption < 34, au moins 2 réponses justes, 7 erreurs d’énigme au plus |
+| Le Gardien | Confiance ≥ 52 et corruption < 68 |
+| La Fausse lumière | Corruption < 78 ou confiance ≥ 38 |
+| Le Sommeil éternel | Tous les autres cas |
+
+Le bilan final montre les quatre conditions de l’Aube véritable, remplies ou non. Le HUD affiche brièvement chaque variation de confiance et de corruption.
+
 ## 7. Monde, narration et direction artistique
 
-Le cadre archéologique doit donner une fonction aux puits, salles, récepteurs solaires et espaces cérémoniels. Les souvenirs ne servent pas uniquement à remplir un compteur : ils expliquent la menace et changent la compréhension du lieu.
+Le cadre archéologique doit donner une fonction aux puits, salles, récepteurs solaires et espaces cérémoniels. Les souvenirs ne servent pas uniquement à remplir un compteur : ils expliquent la menace et changent la compréhension du lieu. Les quatre souvenirs du chapitre IV racontent le dix-neuvième porteur et l’origine de la voix volée ; chacun allège la corruption de 2 points et reste au carnet.
 
 La présentation est une horreur **2.5D**. **Proposition artistique** : différencier chaque chapitre par architecture, matériau et circulation lumineuse ; rendre visibles la source, les rebonds et le point reçu ; utiliser une palette de pierre, poussière et lumière solaire, avec une corruption identifiable.
 
@@ -72,12 +87,12 @@ Points de contrôle, reprise au début de zone et sauvegarde JSON permettent de 
 
 ## 9. Feuille de route
 
-1. Cartographier les six chapitres et leurs réseaux lumineux.
-2. Relier chaque énigme à un indice situé avant son verrou.
-3. Vérifier les six règles de menace dans leurs lieux réels.
-4. Parcourir les quatre conclusions et les conditions de corruption/confiance.
-5. Contrôler une reprise avant et après chaque énigme majeure.
-6. Comparer les archives historiques avant toute réintégration de natation, verticalité ou nouvelles expéditions.
+1. **Fait** — Cartographier les six chapitres et leurs réseaux lumineux (`docs/RESEAUX_LUMINEUX.md`, comparé aux plans par un test ; relevé progressif dans le journal).
+2. **Fait** — Relier chaque énigme à un indice situé avant son verrou (inscription plus proche du départ que tout mécanisme, testé).
+3. **Fait en simulation** — Vérifier les six règles de menace dans leurs lieux réels.
+4. **Fait en simulation** — Parcourir les quatre conclusions et les conditions de corruption/confiance.
+5. **Fait en simulation** — Contrôler une reprise avant et après chaque énigme majeure.
+6. **En attente du fichier** — Comparer les archives historiques avant toute réintégration de natation, verticalité ou nouvelles expéditions.
 
 Cette bible ne prétend pas avoir retrouvé l’archive historique initiale non disponible lors de la reconstruction. Elle conserve sa provenance déclarée et sépare les extensions évoquées de la branche actuelle.
 

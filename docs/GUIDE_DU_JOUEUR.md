@@ -20,6 +20,10 @@ Aziz contrôle le projecteur principal depuis la surface. Sa lumière suit votre
 
 **Aziz pique du nez, de plus en plus souvent à mesure que sa vigilance baisse.** Sa vignette le montre, la manivelle ralentit, le faisceau vacille : il reste environ trois secondes pour l’appeler avec `F`. Le rattraper à temps renforce sa confiance. Trop tard, le projecteur s’éteint, une berceuse monte et toutes les menaces proches se mettent en marche. L’appeler rallume alors la lumière en sursaut et fige un instant celles que vous voyez. Sans appel, il finit par se réveiller seul, mais la corruption a progressé et la confiance baisse. Endormi, il ne reçoit aucun signal : seuls votre voix ou une cloche l’atteignent.
 
+**Les herses d’ombre** ferment certains passages. Ni outil ni lampe ne les ouvre : accomplissez le mécanisme éclairé, le rayon repart et défait la herse sur son chemin. Chaque mécanisme accompli devient aussi un point de reprise.
+
+Le **journal** contient un relevé du temple : seulement ce que vous avez vu ou que le rayon a touché, avec le trait de lumière, les herses et votre position. Les règles des menaces s’y ajoutent à la première rencontre.
+
 **Suivez le rayon.** Il entre par la voûte, rebondit sur les relais de cuivre et s’arrête sur le mécanisme à activer ; les autres affichent « HORS DU RAYON ». Une fois le mécanisme accompli, il repart vers le suivant, puis vers la porte. Tenez-vous dedans pour renforcer votre faisceau, ou attirez-y les menaces : il les brûle. Quand Aziz s’endort, tout le rayon s’éteint, puis retraverse le temple à son réveil. Dans les salles à séquence (voix, palais), il s’arrête au dernier élément juste : l’ordre reste à trouver.
 
 Un appel avec `F` le réveille, mais le bruit porte loin et l’appel demande ensuite quelques secondes de récupération. Les cloches solaires sont à usage unique.
@@ -32,13 +36,13 @@ La lampe portative éclaire sans remplacer le projecteur et consomme de l’huil
 
 Les bassins se traversent à gué, mais l’eau ralentit et rend les pas plus bruyants : le Chacal les entend de plus loin. Aucun objectif, archive ou sortie n’oblige à y entrer. Colonnes et statues bloquent le passage et la vue ; chaque chapitre offre plusieurs itinéraires pour contourner une menace.
 
-La fausse voix ne traverse pas une cloison : elle se déclenche à moins de 3,4 cases d’une présence active et avec une ligne de vue libre, même si vous regardez ailleurs. Pendant son défi, **Appeler Aziz** inflige une seule pénalité, **Signal** repousse la présence et **ne pas répondre** conserve le silence sans sanction ni récompense. Une présence morte ne peut plus produire d’issue de défi. Les touches affichées suivent votre remappage.
+Pendant une fausse voix, la vignette d’Aziz indique « IL SE TAIT » et le message donne la direction de la voix. La fausse voix ne traverse pas une cloison : elle se déclenche à moins de 3,4 cases d’une présence active et avec une ligne de vue libre, même si vous regardez ailleurs. Pendant son défi, **Appeler Aziz** inflige une seule pénalité, **Signal** repousse la présence et **ne pas répondre** conserve le silence sans sanction ni récompense. Une présence morte ne peut plus produire d’issue de défi. Les touches affichées suivent votre remappage.
 
 Chaque chapitre possède trois archives. Le passage de sortie est visible fermé avant la résolution. En le regardant de près, vous voyez sa destination, les mécanismes accomplis et les archives retrouvées du chapitre. Il ne vous fait avancer qu’une fois déverrouillé et atteint. Dans le dernier chapitre, le Pharaon doit également être banni.
 
 ## Progression et sauvegarde
 
-Un point de contrôle est créé au début de chaque chapitre et auprès des seuils sécurisés. La campagne est sauvegardée automatiquement. Confiance, corruption, vigilance, ressources, ennemis, orientations et séquences sont restaurés. Le menu Sauvegardes permet de copier ou télécharger le dossier JSON, puis de l’importer sur un autre navigateur. Le remplacement d’une campagne existante demande confirmation. Une importation valide revient au menu pour reprendre la campagne choisie ; un profil sans partie active reste valide et n’efface pas la campagne locale.
+Un point de contrôle est créé au début de chaque chapitre, à chaque mécanisme accompli et auprès des seuils sécurisés. La campagne est sauvegardée automatiquement. Confiance, corruption, vigilance, ressources, ennemis, orientations et séquences sont restaurés. Le menu Sauvegardes permet de copier ou télécharger le dossier JSON, puis de l’importer sur un autre navigateur. Le remplacement d’une campagne existante demande confirmation. Une importation valide revient au menu pour reprendre la campagne choisie ; un profil sans partie active reste valide et n’efface pas la campagne locale.
 
 Si le navigateur refuse le stockage persistant, le jeu bascule sans planter vers une sauvegarde mémoire pour la session et affiche un avertissement. Exportez alors immédiatement le dossier JSON.
 

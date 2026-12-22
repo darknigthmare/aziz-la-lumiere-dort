@@ -27,7 +27,7 @@ export function environment({ onRouteSearch = null } = {}) {
   };
   const context = vm.createContext({ structuredClone, queueMicrotask,
     setTimeout(callback) { timers.push(callback); return timers.length; },
-    document: { querySelector: node, querySelectorAll: () => [], exitPointerLock() {}, documentElement: { dataset: {} } },
+    document: { querySelector: node, querySelectorAll: () => [], exitPointerLock() {}, documentElement: { dataset: {} }, body: node('body') },
     navigator: { getGamepads: () => [] },
     localStorage: { getItem: key => values.get(key) ?? null,
       setItem: (key, value) => values.set(key, value), removeItem: key => values.delete(key) },

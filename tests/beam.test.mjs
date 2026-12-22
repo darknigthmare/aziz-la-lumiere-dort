@@ -7,7 +7,7 @@ const next = game => game.level.objects.find(object => object.id === game.beam.t
 
 test('Rayon : dans les six temples, il relie la voûte, chaque mécanisme et la sortie sans traverser un mur', () => {
   const env = environment();
-  env.Data.CHAPTERS.forEach((_, index) => {
+  env.Data.CHAPTERS.forEach(({ grid }, index) => {
     const game = createGame(env, index), { level, beam } = game;
     assert.equal(beam.legs.length, level.target + 1);
     const stops = [...beam.chain.map(id => level.objects.find(object => object.id === id)), level.exit];
@@ -18,7 +18,7 @@ test('Rayon : dans les six temples, il relie la voûte, chaque mécanisme et la 
       for (let i = 1; i < leg.length; i++) {
         const a = leg[i - 1], b = leg[i], length = Math.hypot(b.x - a.x, b.y - a.y);
         assert.ok(a.x === b.x || a.y === b.y, where);
-        for (let at = 0; at <= length; at += .25) assert.equal(game.wall(a.x + (b.x - a.x) * at / length, a.y + (b.y - a.y) * at / length), false, where);
+        for (let at = 0; at <= length; at += .25) assert.equal(grid[Math.floor(a.y + (b.y - a.y) * at / length)][Math.floor(a.x + (b.x - a.x) * at / length)], 0, where);
       }
       // Un miroir bien orienté renvoie réellement le rayon dans la direction annoncée.
       if (step && level.mechanic === 'align') {

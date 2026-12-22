@@ -127,6 +127,16 @@
     return 'eternal_sleep';
   }
 
+  // Seuils de l'Aube véritable, montrés dans le bilan : une fin ne doit jamais sembler arbitraire.
+  function endingReport(aziz = {}, campaign = {}) {
+    return [
+      { label: 'confiance', value: Math.floor(finite(aziz.trust, 0)), rule: 'au moins 72', ok: finite(aziz.trust, 0) >= 72 },
+      { label: 'corruption', value: Math.ceil(finite(aziz.corruption, 100)), rule: 'moins de 34', ok: finite(aziz.corruption, 100) < 34 },
+      { label: 'réponses justes', value: finite(campaign.correctResponses, 0), rule: 'au moins 2', ok: finite(campaign.correctResponses, 0) >= 2 },
+      { label: 'erreurs d’énigme', value: finite(campaign.puzzleErrors, 0), rule: '7 au plus', ok: finite(campaign.puzzleErrors, 0) <= 7 }
+    ];
+  }
+
   // Recherche cardinale bornée : les centres de cases évitent les diagonales
   // coupant les coins. Le moteur conserve la route entre deux perceptions.
   function findGridRoute(grid, from, to, maxVisited = 768) {
@@ -240,6 +250,7 @@
     tensionTarget,
     endingKey,
     findGridRoute,
+    endingReport,
     HEADINGS,
     planBeam,
     segmentDistance,

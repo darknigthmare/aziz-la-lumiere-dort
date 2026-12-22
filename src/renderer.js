@@ -287,14 +287,14 @@
       for (const texture of [this.map, this.roof, this.pool]) if (texture) gl.deleteTexture(texture);
       gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
       this.map = this.texture(gl.TEXTURE_2D, gl.R8, level.w, level.h);
-      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, level.w, level.h, gl.RED, gl.UNSIGNED_BYTE, Uint8Array.from(level.grid.flat(), cell => [0, 255, 128, 0][cell]));
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, level.w, level.h, gl.RED, gl.UNSIGNED_BYTE, Uint8Array.from(level.grid.flat(), cell => [0, 255, 128, 0, 0][cell]));
       const pool = Atmosphere.createPool(level);
       this.poolCells = pool.cells;
       this.pool = this.texture(gl.TEXTURE_2D, gl.R8, pool.width, pool.height, { linear: true });
       gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, pool.width, pool.height, gl.RED, gl.UNSIGNED_BYTE, pool.data);
       this.columns = level.grid.flatMap((row, y) => row.flatMap((cell, x) => cell === 2 ? [{ x: x + .5, y: y + .5 }] : []));
       this.wakes = new Map(); this.sinks = {}; this.wavesTime = null; this.wavesFresh = true;
-      const roof = Atmosphere.createRoof(level);
+      const roof = level.roof || Atmosphere.createRoof(level);
       this.roof = this.texture(gl.TEXTURE_2D, gl.RG8, roof.width, roof.height, { linear: true });
       gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, roof.width, roof.height, gl.RG, gl.UNSIGNED_BYTE, roof.data);
       gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
@@ -303,8 +303,7 @@
       this.giWarm = 24;
       this.reset = true;
       // Les familles visibles dans cette zone passent en premier.
-      const order = [...level.objects.map(object => object.type), 'exit', ...(level.decor || []).map(item => item.type), ...level.enemies.map(enemy => enemy.type)].map(Shaders.family);
-      this.required = [...new Set(order)];
+      this.required = Shaders.families(level);
       for (const type of this.required) if (!this.programs.has(`object:${type}`)) this.compile(`object:${type}`, Shaders.OBJECT_VERTEX, Shaders.objectShader(type));
     }
 
@@ -400,7 +399,7 @@
       const unstable = !still && projector.link < 28 && Math.floor(elapsed * 9) % 5 === 0 ? .25 : 1;
       const phase = this.frame % 16 + 1, halton = base => { let f = 1, r = 0, i = phase; while (i) { f /= base; r += f * (i % base); i = Math.floor(i / base); } return r - .5; };
       const jitter = [halton(2), halton(3)];
-      const occluders = state.sprites.filter(sprite => !['exit', 'door', 'lotus', 'relay'].includes(sprite.type) && !(sprite.fade > .5) && sprite.distance < 8).sort((a, b) => a.distance - b.distance).slice(0, 7);
+      const occluders = state.sprites.filter(sprite => !['exit', 'door', 'lotus', 'relay', 'shroud'].includes(sprite.type) && !(sprite.fade > .5) && sprite.distance < 8).sort((a, b) => a.distance - b.distance).slice(0, 7);
       const columns = this.columns.map(item => ({ ...item, distance: Math.hypot(item.x - player.x, item.y - player.y), dimensions: { width: .74, height: 1.2 } }))
         .filter(item => item.distance < 6).sort((a, b) => a.distance - b.distance).slice(0, 10 - occluders.length);
       occluders.push(...columns);

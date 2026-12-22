@@ -3,8 +3,8 @@
 // BEGIN GENERATED RELEASE
 const RELEASE = {
   "version": "1.2.0",
-  "revision": "r6-cba7db737835",
-  "fingerprint": "cba7db737835e77912456b1afe528004c36cadc0a03e5b0ded7ab7dec64fe491",
+  "revision": "r6-65d01f39ba63",
+  "fingerprint": "65d01f39ba63050a4c568a91fa55ea84e92d5fc347187b0be06f62acde644a97",
   "files": [
     {
       "url": "/assets/aziz-giza-1926-keyart.webp",
@@ -32,7 +32,7 @@ const RELEASE = {
     },
     {
       "url": "/index.html",
-      "sha256": "f5cee42d95cb8dec5693ce7781830dcbea8084749c0d613d851dc0a5b307189c"
+      "sha256": "892f0ee6f4e86901435c08625a4d39e1907d8e506a4e5e0c4d9d2f6269abdb33"
     },
     {
       "url": "/manifest.webmanifest",
@@ -44,35 +44,35 @@ const RELEASE = {
     },
     {
       "url": "/src/data.js",
-      "sha256": "99e4348b09e13c647948e4c7f245ed91f0f77058b72a234be76e65d3d6098eb1"
+      "sha256": "4d3e90c6a37bd814b3c582b9bad83d9343b93b131116025da308d56ef42172b0"
     },
     {
       "url": "/src/game.js",
-      "sha256": "53140b316dee24c3562b02f1b23aca7e6ce31d198ca4cd1b1cac9f54b47ebb21"
+      "sha256": "c217f79cc880783f65e03bdc0ef7af6f6e9404bda9c851a6937e1721d53cc44b"
     },
     {
       "url": "/src/mechanics.js",
-      "sha256": "f7f1d5e9486dde8a0930859c9b7f36bc10e0ccefe541d88bc2ab9cf385dae7c1"
+      "sha256": "c9ec5387ee465394ba6bf61077f4299c252d3d5e3e7e189c53ff9f23740d9172"
     },
     {
       "url": "/src/release.js",
-      "sha256": "85467c2289e9bb4dc8260fde79679555b12f351df220185cbc3532c603a091de"
+      "sha256": "b28e2789b869c08b540b007bfb80ec680c7a55ae1297e18bd711e8d5691f27bd"
     },
     {
       "url": "/src/renderer.js",
-      "sha256": "4266aa7b1bb58213ef580c3d90f40843ed51c9b2ac6fe3a0beadac48813dc7b9"
+      "sha256": "0a3903f20a461ccfc24de1d7b872396ab3676e7a1f6aa4b1d6bc12624c9dbe29"
     },
     {
       "url": "/src/shaders.js",
-      "sha256": "452a67c43ee0c28bfd01620f8e83131101c7cde77a8f81dea49055799dac2685"
+      "sha256": "deddb0a07a4f41ef2c6d34f2409a9c902797548feae064344f27f5d3ae62c1d0"
     },
     {
       "url": "/src/styles.css",
-      "sha256": "dbe101caa5ff17c7d6fcf14ab2082fc50c0f159a614be38eef72f0be451e5086"
+      "sha256": "2d4388fcfc446162e056a97538a305f0afcd6ba79ae958f8814b1be5398ce250"
     },
     {
       "url": "/src/visuals.js",
-      "sha256": "5700953f010e6685099276645b0d0e01e06c7be5077fdf4e187f68879b190fd5"
+      "sha256": "3c4f59d101ef6caae1d9236274db0f5874168297024d4250ca4f4922bef01fd9"
     }
   ]
 };

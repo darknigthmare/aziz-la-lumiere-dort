@@ -17,7 +17,7 @@
     bell: metric(.38, .48), door: metric(.76, 1.10), inscription: metric(.60, .50),
     exit: metric(.88, 1.16),
     // Décors pleins du rendu WebGL2 ; le repli Canvas les dessine comme des blocs de mur.
-    guardian: metric(.96, 1.12), sarcophagus: metric(.72, 1.14), jars: metric(.84, .66), relay: metric(.34, 1.2), papyrus: metric(.66, 1.02), lotus: metric(.62, .20), fallback: metric(.40, .48)
+    guardian: metric(.96, 1.12), sarcophagus: metric(.72, 1.14), jars: metric(.84, .66), relay: metric(.34, 1.2), shroud: metric(1, 1.2), papyrus: metric(.66, 1.02), lotus: metric(.62, .20), fallback: metric(.40, .48)
   });
   // Les anciennes silhouettes des menaces sont conservées avec un pivot au sol.
   const ENEMIES = Object.freeze({
@@ -388,6 +388,43 @@
     context.restore();
   }
 
-  return Object.freeze({ drawAziz, ENDING_SCENES, WORLD, PROPS, ENEMIES, propMetrics, enemyMetrics, createCamera, projectSprite,
+  // Relevé du journal : seulement les cases vues ou touchées par le rayon.
+  function drawSurvey(context, width, height, { level, seen, segments, player, objects, target }) {
+    const size = Math.min(width / level.w, height / level.h);
+    context.save();
+    context.fillStyle = '#0b0805'; context.fillRect(0, 0, width, height);
+    context.translate((width - level.w * size) / 2, (height - level.h * size) / 2);
+    context.scale(size, size);
+    for (const key of seen) {
+      const x = key % level.w, y = Math.floor(key / level.w);
+      for (let dy = -1; dy < 2; dy++) for (let dx = -1; dx < 2; dx++) {
+        const cell = level.grid[y + dy]?.[x + dx];
+        if (!cell) continue;
+        context.fillStyle = cell === 4 ? '#5a2f86' : cell === 1 ? '#6b5232' : '#8d7044';
+        context.fillRect(x + dx, y + dy, 1.02, 1.02);
+      }
+    }
+    for (const key of seen) {
+      const x = key % level.w, y = Math.floor(key / level.w);
+      if (level.grid[y][x] === 4) continue;
+      context.fillStyle = level.water?.[y]?.[x] ? '#17363c' : '#241a10';
+      context.fillRect(x, y, 1.02, 1.02);
+    }
+    context.strokeStyle = '#ffd27a'; context.lineWidth = .2; context.lineCap = 'round';
+    context.beginPath();
+    for (const { from, to } of segments) { context.moveTo(from.x, from.y); context.lineTo(to.x, to.y); }
+    context.stroke();
+    for (const object of objects) {
+      context.beginPath(); context.arc(object.x, object.y, object.id === target ? .55 : .36, 0, Math.PI * 2);
+      context.fillStyle = object.done ? '#91b9a1' : object.id === target ? '#fff0b0' : '#a27e42'; context.fill();
+    }
+    // Le joueur : une flèche tournée comme son regard.
+    context.translate(player.x, player.y); context.rotate(player.a);
+    context.fillStyle = '#7fd0e6'; context.beginPath();
+    context.moveTo(.8, 0); context.lineTo(-.5, .5); context.lineTo(-.25, 0); context.lineTo(-.5, -.5); context.fill();
+    context.restore();
+  }
+
+  return Object.freeze({ drawAziz, drawSurvey, ENDING_SCENES, WORLD, PROPS, ENEMIES, propMetrics, enemyMetrics, createCamera, projectSprite,
     sceneFilter, drawProp, viewmodelLayout, drawViewmodel });
 });

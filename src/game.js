@@ -98,7 +98,7 @@
       entries: [
         ...chapter.objects.filter(object => discovered.has(object.id)).map(object => ({
           title: object.label,
-          text: object.type === 'inscription' ? object.text : chapter.mechanic === 'align' ?
+          text: object.text ? object.text : chapter.mechanic === 'align' ?
             `Orientation constatée : ${ORIENTATIONS[object.targetOrientation]}.` : 'Mécanisme actionné au cours d’une expédition.'
         })),
         ...Data.ARCHIVES.filter(archive => archive.chapter === chapter.index && profile.archives.includes(archive.id)).map(archive => ({ title: archive.title, text: archive.text }))
@@ -219,6 +219,7 @@
       const endingIds = new Set(Object.keys(Data.ENDINGS));
       const chapterIds = new Set(Data.CHAPTERS.map(item => item.id));
       const noteIds = new Set(Data.CHAPTERS.flatMap(chapter => chapter.objects.filter(object => object.type === 'inscription' || object.type === chapter.kind).map(object => object.id)));
+      for (const type of Object.keys(Data.THREATS)) noteIds.add(`threat:${type}`);
       const recent = raw.notebookRecent;
       const quality = ['auto', 'low', 'high', 'ultra'].includes(rawOptions.quality) ? rawOptions.quality : DEFAULT_OPTIONS.quality;
       return {
@@ -377,6 +378,7 @@
         completedIds,
         objectStates,
         enemyStates,
+        explored: [...new Set(Array.isArray(candidate.explored) ? candidate.explored : [])].filter(key => Number.isInteger(key) && key >= 0 && level.grid[Math.floor(key / level.w)]?.[key % level.w] === 0),
         elapsed: Math.max(0, finite(candidate.elapsed, 0)),
         campaignElapsed: Math.max(0, finite(candidate.campaignElapsed, finite(candidate.elapsed, 0))),
         difficulty,
@@ -1087,6 +1089,11 @@
         corners.set(`${point.x}:${point.y}`, { ...point, type: 'relay', facing: Math.atan2(Math.sign(before.y - point.y) + Math.sign(after.y - point.y), Math.sign(before.x - point.x) + Math.sign(after.x - point.x)) });
       });
       (this.level.decor ||= []).push(...corners.values());
+      // Les herses se ferment après le calcul du trajet et de la voûte, qui lisent le plan ouvert.
+      this.level.roof = this.roof;
+      for (const gate of this.level.gates || []) this.level.grid[Math.floor(gate.y)][Math.floor(gate.x)] = 4;
+      this.explored = new Set(state?.explored || []);
+      this.exploredFrom = null;
       this.campaignElapsed = state?.campaignElapsed || 0;
       this.director = { pressure: .08 + index * .025, grace: 10, surge: 0, nextEvent: this.elapsed + 18 };
       this.ritual = null;
@@ -1095,6 +1102,8 @@
       this.callCooldown = 0;
       this.nod = { state: 'awake', clock: 0, time: 0, burst: 0, count: 0 };
       this.nextThreatCue = 0;
+      this.replyUntil = 0;
+      this.shifts = {};
       this.threatCueRemaining = 0;
       this.audio.resetTimeline?.();
       this.voiceFallbackTimer = 0;
@@ -1109,6 +1118,10 @@
       if (this.gpu?.failed) this.createRenderer();
       this.resize(true);
       this.updateBeam(0);
+      // Une ancienne sauvegarde peut se trouver derrière une herse encore fermée : elle repart de l'entrée.
+      const { start } = this.level, home = Math.floor(this.player.x) === Math.floor(start.x) && Math.floor(this.player.y) === Math.floor(start.y);
+      if (!home && !Mechanics.findGridRoute(this.level.grid, this.player, start).path.length) Object.assign(this.player, { x: start.x, y: start.y, a: start.a });
+      this.explore();
       this.updateHud();
       this.checkpoint = this.snapshot();
       this.save(true);
@@ -1149,6 +1162,7 @@
           targetY: Number.isFinite(enemy.targetY) ? enemy.targetY : null,
           state: enemy.state || 'dormant'
         })),
+        explored: [...(this.explored || [])],
         elapsed: this.elapsed,
         campaignElapsed: finite(this.campaignElapsed, this.elapsed),
         difficulty: this.profile.difficulty,
@@ -1369,6 +1383,7 @@
       } else if (projector.link < 22) this.aziz.corruption = clamp(this.aziz.corruption + dt * .08, 0, 100);
 
       this.updateBeam(dt);
+      this.explore();
       this.updateEnemies(dt, difficulty);
       if (this.mode !== 'playing') return;
       this.updateDirector(dt, difficulty);
@@ -1578,12 +1593,14 @@
       if (this.recordCampaignEvent('objectives', object.id)) this.aziz.sync = clamp(this.aziz.sync + 4, 0, 100);
       this.director.grace = Math.max(this.director.grace, 4.5);
       this.director.surge = Math.max(0, this.director.surge - .18);
-      this.say(`${message} · ${this.objectiveCount}/${this.level.target}`, 2.4);
+      const veiled = this.level.gates?.some(gate => gate.openedAt === undefined && this.beam?.legs[this.beam.chain.indexOf(object.id) + 1]?.some((point, index, leg) => index && Mechanics.segmentDistance(gate.x, gate.y, leg[index - 1], point) < .3));
+      this.say(`${message} · ${this.objectiveCount}/${this.level.target}${veiled ? ' · Une herse d’ombre cède' : ''}`, Math.max(2.4, message.length / 17));
       if (this.beam) this.audio.tone(392 + this.objectiveCount * 49, .9, 'sine', .12);
       if (this.objectiveComplete) {
         this.say(this.level.finale ? 'Les quatre contre-jours convergent. Le Pharaon peut être banni.' : 'Le rayon atteint la porte. Le passage est ouvert.', 4, true);
-        this.checkpoint = this.snapshot();
       }
+      // Chaque mécanisme éclairé devient un point de reprise.
+      this.checkpoint = this.snapshot();
       this.save(true);
     }
 
@@ -1700,7 +1717,56 @@
         const part = Math.min(1, (beam.front - begin) / length);
         return { from, to: { x: from.x + (to.x - from.x) * part, y: from.y + (to.y - from.y) * part, z: from.z + (to.z - from.z) * part } };
       });
+      this.openGates(!dt);
       this.aziz.inRay = this.inRay(this.player.x, this.player.y, .6);
+    }
+
+    // Le rayon traverse une herse : le passage s'ouvre pour de bon.
+    openGates(silent) {
+      for (const gate of this.level.gates || []) {
+        if (gate.openedAt !== undefined || !this.inRay(gate.x, gate.y, .3)) continue;
+        gate.openedAt = silent ? -9 : this.elapsed;
+        this.level.grid[Math.floor(gate.y)][Math.floor(gate.x)] = 0;
+        this.exploredFrom = null;
+        if (silent) continue;
+        this.audio.noise(.7, .12, 0, 'effects');
+        this.audio.tone(196, 1.1, 'sine', .09);
+      }
+    }
+
+    // Relevé : cases vues de près par le joueur ou touchées par le rayon.
+    explore() {
+      this.explored ||= new Set();
+      const { w, h, grid } = this.level, from = Math.floor(this.player.y) * w + Math.floor(this.player.x);
+      const lit = `${this.beam?.target}:${this.beam?.segments.length}`;
+      const reveal = (px, py, radius) => {
+        for (let y = Math.max(0, Math.floor(py - radius)); y <= Math.min(h - 1, py + radius); y++) for (let x = Math.max(0, Math.floor(px - radius)); x <= Math.min(w - 1, px + radius); x++) {
+          if (grid[y][x] === 0 && !this.explored.has(y * w + x) && Math.hypot(x + .5 - px, y + .5 - py) <= radius && this.hasLineOfSight(px, py, x + .5, y + .5)) this.explored.add(y * w + x);
+        }
+      };
+      if (from !== this.exploredFrom) reveal(this.player.x, this.player.y, 3.6);
+      if (lit !== this.exploredLit || this.exploredFrom === null) for (const { from: a, to: b } of this.beam?.segments || []) {
+        const length = Math.hypot(b.x - a.x, b.y - a.y);
+        for (let at = 0; at <= length; at++) reveal(a.x + (b.x - a.x) * at / (length || 1), a.y + (b.y - a.y) * at / (length || 1), 1.6);
+      }
+      this.exploredFrom = from;
+      this.exploredLit = lit;
+    }
+
+    // Première rencontre : la règle se lit avant de se subir.
+    noteThreat(type) {
+      const id = `threat:${type}`;
+      this.profile.notebook ||= [];
+      if (this.profile.notebook.includes(id)) return;
+      this.profile.notebook.push(id);
+      this.storage.saveProfile(this.profile);
+      const { name, lesson } = Data.THREATS[type];
+      if (!this.challenge) this.say(Data.DIFFICULTIES[this.profile.difficulty].hints ? `${name} — ${lesson}` : `${name} · consigné au journal.`, 5, true);
+    }
+
+    bearing(enemy) {
+      const relative = angleDelta(this.player.a, Math.atan2(enemy.y - this.player.y, enemy.x - this.player.x));
+      return Math.abs(relative) > 2.45 ? 'DERRIÈRE' : relative < -.4 ? 'À GAUCHE' : relative > .4 ? 'À DROITE' : 'DEVANT';
     }
 
     beamByDistance() {
@@ -1777,9 +1843,10 @@
             this.aziz.trust = clamp(this.aziz.trust + 4.5, 0, 100);
             this.aziz.sync = clamp(this.aziz.sync + 8, 0, 100);
             this.aziz.wake = clamp(this.aziz.wake + 7, 0, 100);
+            this.aziz.corruption = clamp(this.aziz.corruption - 2, 0, 100);
           }
           if (this.nod.state !== 'awake') this.rouseAziz(0, '', true);
-          this.completeObjective(object, `Aziz reconnaît ${object.label.toLowerCase()}`);
+          this.completeObjective(object, `Aziz reconnaît ${object.label.toLowerCase()} : « ${object.text} »`);
           this.audio.voice('Je me souviens. Ne laisse pas la lumière me prendre.');
         } else this.say('Le souvenir a quitté le faisceau. Révélez-le à nouveau avant d’appeler.', 3, true);
         return;
@@ -1814,6 +1881,7 @@
       const line = altered ? '« Je suis là… ouvre le contre-jour. »' :
         this.aziz.trust >= 68 ? '« Je te vois. Garde le rythme, je tiens la lumière. »' :
         '« Je suis là… la manivelle résiste. »';
+      this.replyUntil = this.elapsed + 2.8;
       this.say(line, 2.8, 'speech');
       this.audio.voice(line.replace(/[«»]/g, ''), altered);
       this.audio.noise(.18, .11);
@@ -1976,6 +2044,7 @@
         }
         const noiseHeard = this.noiseEvent && Math.hypot(enemy.x - this.noiseEvent.x, enemy.y - this.noiseEvent.y) <=
           this.noiseEvent.radius * (definition.hearing / 7);
+        if (lineOfSight && distance < 8 && angle < this.profile.options.fov * Math.PI / 360 && (light.total > .03 || distance < 3)) this.noteThreat(enemy.type);
         enemy.stun = Math.max(0, (enemy.stun || 0) - dt);
         enemy.memory = Math.max(0, (enemy.memory || 0) - dt);
 
@@ -1997,7 +2066,7 @@
           if (distance < 3.4 && lineOfSight && !this.challenge && enemy.mimicCooldown <= 0 && enemy.stun <= 0) {
             enemy.mimicCooldown = 18;
             this.challenge = { type: 'veil', enemyId: enemy.id, remaining: 4.2 };
-            this.say(`« Je suis là. Éteins la lampe. » — Gardez le silence ou transmettez le contre-signal [${actionLabel(this.profile, this.input.lastDevice, 'signal')}].`, 4.2, true);
+            this.say(`VOIX ${this.bearing(enemy)} · « Je suis là. Éteins la lampe. » — Gardez le silence ou transmettez le contre-signal [${actionLabel(this.profile, this.input.lastDevice, 'signal')}].`, 4.2, true);
             this.audio.voice('Je suis là. Éteins la lampe.', true);
           }
         }
@@ -2064,7 +2133,7 @@
         const perceived = lineOfSight ? clamp(1 - distance / 7, 0, 1) : clamp(1 - distance / 2.5, 0, .35);
         this.danger = Math.max(this.danger, perceived);
         if (distance < .52 && lineOfSight && enemy.stun <= 0 && this.hitClock <= 0) {
-          this.player.health = clamp(this.player.health - definition.damage * difficulty.damage, 0, 100);
+          this.player.health = clamp(this.player.health - definition.damage * difficulty.damage * ((this.profile.notebook || []).includes(`threat:${enemy.type}`) ? 1 : .5), 0, 100);
           this.player.calm = clamp(this.player.calm - 28, 0, 100);
           this.stats.hits++;
           this.chapterStats.hits++;
@@ -2073,6 +2142,7 @@
           this.director.surge = .4;
           this.audio.noise(.22, .2);
           this.say(`${definition.name} vous atteint.`, 1.4);
+          this.noteThreat(enemy.type);
           this.unlock('survivant', this.player.health > 0 && this.player.health < 10);
           if (this.player.health <= 0) this.gameOver();
         }
@@ -2097,8 +2167,7 @@
         (.025 + (1 - distance / 5.5) * .06) * (visible ? 1 : .25), Math.sin(relative), 'effects');
       this.nextThreatCue = this.elapsed + 1.7;
       if (this.profile.options.directionCues) {
-        const direction = Math.abs(relative) > 2.45 ? 'DERRIÈRE' : relative < -.4 ? 'À GAUCHE' : relative > .4 ? 'À DROITE' : 'DEVANT';
-        status.textContent = `${Data.THREATS[enemy.type].name} · ${direction}${visible ? '' : ' · ÉTOUFFÉ'}`;
+        status.textContent = `${Data.THREATS[enemy.type].name} · ${this.bearing(enemy)}${visible ? '' : ' · ÉTOUFFÉ'}`;
         status.classList.add('visible');
         this.threatCueRemaining = 1.4;
       }
@@ -2180,6 +2249,8 @@
       $('#ending-title').textContent = ending.title;
       $('#ending-text').textContent = ending.text;
       $('#ending-stats').textContent = `${formatDuration(finite(this.campaignElapsed, this.elapsed))} de campagne · confiance ${Math.round(this.aziz.trust)} · corruption ${Math.round(this.aziz.corruption)} · ${this.stats.deaths} mort(s)`;
+      const report = Mechanics.endingReport(this.aziz, this.stats);
+      $('#ending-reasons').textContent = `Pour l’Aube véritable — ${report.map(item => `${item.ok ? '✓' : '✗'} ${item.label} ${item.value} (${item.rule})`).join(' · ')}`;
       $('#ending-overlay').classList.add('open');
       const scene = $('#ending-scene'), brush = scene.getContext?.('2d');
       if (brush) Visuals.drawAziz(brush, scene.width, scene.height, Visuals.ENDING_SCENES[key]);
@@ -2281,8 +2352,8 @@
         $(`#${id}-value`).textContent = Math.ceil(value);
       }
       $('#flash-count').textContent = this.player.flashes;
-      $('#trust-value').textContent = Math.round(this.aziz.trust);
-      $('#corruption-value').textContent = Math.round(this.aziz.corruption);
+      $('#trust-value').textContent = `${Math.round(this.aziz.trust)}${this.shift('trust')}`;
+      $('#corruption-value').textContent = `${Math.round(this.aziz.corruption)}${this.shift('corruption')}`;
       $('#archive-count').textContent = `${this.profile.archives.length}/18`;
       $('#projector-mode').textContent = projector.label + (this.aziz.inRay && projector.online ? ' · RAYON CAPTÉ' : '');
       document.body.classList.toggle('link-critical', projector.link < 24);
@@ -2305,16 +2376,29 @@
         const found = chapterArchives.filter(archive => this.profile.archives.includes(archive.id)).length;
         prompt.textContent = `${state} · ${destination} · ${this.objectiveCount}/${this.level.target} mécanismes · ${found}/${chapterArchives.length} archives`;
         prompt.classList.add('visible');
+      } else if (this.level.gates?.some(gate => gate.openedAt === undefined && Math.hypot(gate.x - this.player.x, gate.y - this.player.y) < 1.7 && Math.abs(angleDelta(this.player.a, Math.atan2(gate.y - this.player.y, gate.x - this.player.x))) < .7)) {
+        prompt.textContent = 'HERSE D’OMBRE · SEUL LE RAYON D’AZIZ L’OUVRE';
+        prompt.classList.add('visible');
       } else {
         prompt.textContent = '';
         prompt.classList.remove('visible');
       }
     }
 
+    // Ce qu'un choix vient de changer : la variation reste affichée deux secondes et demie.
+    shift(key) {
+      const value = this.aziz[key], state = (this.shifts ||= {})[key] ||= { last: value, sum: 0, until: 0 };
+      const change = value - state.last;
+      state.last = value;
+      if (this.elapsed >= state.until) state.sum = 0;
+      if (Math.abs(change) >= .3) { state.sum += change; state.until = this.elapsed + 2.5; }
+      return Math.abs(state.sum) < .5 ? '' : ` ${state.sum > 0 ? '▲' : '▼'}${Math.max(1, Math.round(Math.abs(state.sum)))}`;
+    }
+
     // Aziz reste visible : son corps annonce le noir avant la jauge.
     updateAzizView(projector) {
       const { nod, aziz } = this, view = $('#aziz-view'), call = actionLabel(this.profile, this.input.lastDevice, 'call');
-      const status = nod.state === 'asleep' ? `IL DORT · ${call}` : nod.state === 'drowsy' ? `IL S’ENDORT · ${call}` : nod.burst > 0 ? 'EN SURSAUT' : aziz.wake < 35 ? 'IL FATIGUE' : 'IL VEILLE';
+      const status = nod.state === 'asleep' ? `IL DORT · ${call}` : nod.state === 'drowsy' ? `IL S’ENDORT · ${call}` : this.challenge?.type === 'veil' ? 'IL SE TAIT' : nod.burst > 0 ? 'EN SURSAUT' : this.replyUntil > this.elapsed ? 'IL RÉPOND' : aziz.wake < 35 ? 'IL FATIGUE' : 'IL VEILLE';
       if (view.dataset.state !== nod.state) view.dataset.state = nod.state;
       document.body.classList.toggle('aziz-nods', nod.state !== 'awake');
       if ($('#aziz-status').textContent !== status) $('#aziz-status').textContent = status;
@@ -2480,7 +2564,9 @@
       const exitOpen = this.objectiveComplete && !(this.level.finale && this.level.enemies.some(enemy => enemy.type === 'pharaoh' && enemy.alive));
       objects.push({ ...this.level.exit, id: 'exit', type: 'exit', label: 'Passage',
         open: exitOpen, color: exitOpen ? '#fff0b0' : '#a78b58', enemy: false });
-      const decor = this.gpu ? (this.level.decor || []).map((item, index) => ({ ...item, id: `decor-${index}`, decor: true, color: '#6b5a3c', enemy: false })) : [];
+      const gates = (this.level.gates || []).filter(gate => gate.openedAt === undefined || this.elapsed - gate.openedAt < 1.6)
+        .map(gate => ({ ...gate, fade: gate.openedAt === undefined ? 0 : (this.elapsed - gate.openedAt) / 1.6 }));
+      const decor = this.gpu ? [...(this.level.decor || []), ...gates].map((item, index) => ({ ...item, id: `decor-${index}`, decor: true, color: '#6b5a3c', enemy: false })) : [];
       return [
         ...objects, ...decor,
         // En WebGL2, une menace vaincue se défait en sable pendant 1,6 s.
@@ -2627,7 +2713,10 @@
         const projected = projector.online ? clamp(1 - relative / projector.cone, 0, 1) * clamp(1 - distance / projector.range, 0, 1) * projector.link / 100 * projector.power : 0;
         const light = clamp(.07 + portable * .8 + projected * .9, .05, 1.25);
         const base = Math.round(13 + light * 112);
-        context.fillStyle = `rgb(${base},${Math.round(base * .68)},${Math.round(base * .37)})`;
+        const hitX = this.player.x + stepX * (distance / Math.cos(rayOffset) + .02), hitY = this.player.y + stepY * (distance / Math.cos(rayOffset) + .02);
+        // Repli Canvas : une herse fermée se lit comme une grille violette.
+        const shroud = this.level.grid[Math.floor(hitY)]?.[Math.floor(hitX)] === 4;
+        context.fillStyle = shroud ? (Math.floor((hitX + hitY) * 7) % 2 ? '#0d0714' : `rgb(${Math.round(base * .62)},${Math.round(base * .34)},${Math.round(base * .9)})`) : `rgb(${base},${Math.round(base * .68)},${Math.round(base * .37)})`;
         context.fillRect(index * width / rays, wallTop, width / rays + 1, sliceHeight);
         if (index % 9 === 0) {
           context.fillStyle = 'rgba(18,10,6,.18)';
@@ -3247,13 +3336,26 @@
       box.innerHTML = `
         <div class="journal-lead"><p class="eyebrow">PLATEAU DE GIZEH · NOVEMBRE 1926 · EXPÉDITION FICTIONNELLE</p><h3>${chapter?.objective || 'Campagne'}</h3><p>${journalHint || 'Retrouvez les dix-huit relevés et gardez Aziz éveillé.'}</p></div>
         <div class="journal-stats"><span>Progression <b>${game?.objectiveCount || 0}/${chapter?.target || 0}</b></span><span>Lien <b>${Math.ceil(projector?.link || 0)}%</b></span><span>Confiance <b>${Math.round(game?.aziz?.trust || 0)}</b></span><span>Corruption <b>${Math.round(game?.aziz?.corruption || 0)}</b></span></div>
+        <figure class="survey"><canvas id="survey" width="640" height="560" role="img"></canvas><figcaption id="survey-text"></figcaption></figure>
         <div id="notebook"></div>
         <h3>Doctrine de lumière</h3><p><b data-action-hint="signal"></b> : transmettre Soleil — Silence — Soleil et changer le projecteur. <b>Focalisé</b> charge et brûle; <b>Balayage</b> révèle; <b>Rempart</b> protège à courte portée. <b data-action-hint="call"></b> réveille Aziz mais produit un bruit puissant.</p>
         <h3>Menaces relevées</h3><div id="threat-notes" class="panel-grid"></div>
         <h3>Commandes</h3><p data-controls-help></p>`;
+      if (chapter) {
+        const seen = game.explored, target = chapter.objects.find(object => object.id === game.beam?.target);
+        const objects = chapter.objects.filter(object => object.type === chapter.kind && seen.has(Math.floor(object.y) * chapter.w + Math.floor(object.x)));
+        const text = `Relevé : ce que vous avez vu ou que le rayon a touché. ${target ? `Le rayon éclaire ${target.label}.` : game.beam?.target === 'exit' ? 'Le rayon atteint la sortie.' : 'Le rayon attend le prochain élément juste.'}`;
+        $('#survey-text').textContent = `${text} Trait doré : rayon. Violet : herse d’ombre. Flèche bleue : vous.`;
+        $('#survey').setAttribute('aria-label', text);
+        const brush = $('#survey').getContext('2d');
+        if (brush) Visuals.drawSurvey(brush, 640, 560, { level: chapter, seen, segments: game.beam?.segments || [], player: game.player, objects, target: game.beam?.target });
+      } else $('.survey').hidden = true;
       renderNotebook($('#notebook'));
       const notes = $('#threat-notes');
-      for (const threat of Object.values(Data.THREATS)) appendCard(notes, threat.name, threat.behavior);
+      for (const [type, threat] of Object.entries(Data.THREATS)) {
+        const known = profile.notebook.includes(`threat:${type}`);
+        appendCard(notes, known ? threat.name : 'Présence inconnue', known ? threat.lesson : 'Pas encore observée.', !known);
+      }
     }
 
     refreshActionHints();

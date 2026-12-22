@@ -35,14 +35,15 @@ function play(difficulty, { limit = 5400 } = {}) {
     if (hunter) fleeing = reach(hunter) < (fleeing ? 5 : 2.4);
     const route = (target, grid = hunter ? level.grid.map((row, y) => row.map((cell, x) => Math.hypot(x + .5 - hunter.x, y + .5 - hunter.y) < 1.6 && reach({ x: x + .5, y: y + .5 }) > .8 ? 1 : cell)) : level.grid) => Mechanics.findGridRoute(grid, player, target).path;
     const left = type => level.objects.filter(object => object.type === type && !object.done);
+    // Un objet derrière un voile encore fermé n'est pas un but.
     const nearest = list => list.sort((a, b) => a.route - b.route)[0];
-    const routed = list => list.map(object => Object.assign(object, { route: route(object).length || 999 }));
+    const routed = list => list.map(object => Object.assign(object, { route: route(object).length || 999 })).filter(object => object.route < 999);
     if (!goal || goal.done || planned !== game.chapterIndex + game.objectiveCount || tick % 6 === 0 && !fleeing) {
     planned = game.chapterIndex + game.objectiveCount;
     if (!game.objectiveComplete && level.sequence?.length) goal = level.objects.find(object => object.type === level.kind && object.sequenceSlot === level.sequence[game.objectiveCount]);
     // Comme une personne : suivre le rayon jusqu'au mécanisme qu'il touche.
     else if (!game.objectiveComplete) goal = level.objects.find(object => object.id === game.beam.target);
-    if (player.battery < 45 && left('oil').length) goal = nearest(routed(left('oil')));
+    if (player.battery < 45) goal = nearest(routed(left('oil'))) || goal;
     if (game.objectiveComplete) goal = nearest(routed(left('archive'))) || level.exit;
     }
     const boss = level.finale && game.objectiveComplete && level.enemies.find(enemy => enemy.type === 'pharaoh' && enemy.alive);
@@ -50,7 +51,7 @@ function play(difficulty, { limit = 5400 } = {}) {
     if (goal.type === 'mirror' && !goal.revealed || goal.type === 'finalMirror' && !goal.revealed) want = 'sweep';
 
     if (hunter && fleeing) {
-      const refuge = [level.start, level.exit, ...level.objects].map(({ x, y }) => ({ x, y })).map(point => ({ point, gap: Math.hypot(point.x - hunter.x, point.y - hunter.y), steps: route(point).length || 12 + route(point, level.grid).length })).filter(item => item.gap > 6).sort((a, b) => b.gap - b.steps * .5 - a.gap + a.steps * .5)[0];
+      const refuge = [level.start, level.exit, ...level.objects].map(({ x, y }) => ({ x, y })).filter(point => route(point, level.grid).length).map(point => ({ point, gap: Math.hypot(point.x - hunter.x, point.y - hunter.y), steps: route(point).length || 12 + route(point, level.grid).length })).filter(item => item.gap > 6).sort((a, b) => b.gap - b.steps * .5 - a.gap + a.steps * .5)[0];
       if (refuge && tick % 30 === 0 || goal.id === hunter.id) goal = refuge?.point || goal;
       held.add('ShiftLeft');
       // Acculé : le magnésium fige même le Pharaon une seconde, le temps de passer.
