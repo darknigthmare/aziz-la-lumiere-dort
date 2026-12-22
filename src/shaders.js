@@ -403,7 +403,7 @@ vec2 mirrorDisc(vec3 p,float cz,vec2 R){ vec3 q=p-vec3(0,.02,cz); vec3 e=vec3(q.
   const family = type => FAMILY[type] || (Object.hasOwn(MAPS, type) ? type : 'inscription');
 
   const objectShader = type => `${HEAD}${SKY}${WORLD}${LIGHT}${MATERIAL}
-uniform sampler3D uNoise; uniform vec2 uResolution; uniform vec4 uObject; uniform vec3 uAccent; uniform vec2 uHalf; uniform float uFade,uHeight,uYaw,uLegible,uEye; uniform int uObjectSteps,uDetail; layout(location=0) out vec4 oColor;
+uniform sampler3D uNoise; uniform vec2 uResolution; uniform vec4 uObject; uniform vec3 uAccent; uniform vec2 uHalf; uniform float uDark,uFade,uHeight,uYaw,uLegible,uEye; uniform int uObjectSteps,uDetail; layout(location=0) out vec4 oColor;
 ${SDF}
 vec2 map(vec3 p){ ${MAPS[type]} }
 #define CARVED vec4(${(CARVED[type] || [0, 0, 0, 1]).map(value => value.toFixed(3)).join(',')})
@@ -426,7 +426,7 @@ void main(){ vec3 d=camRay(gl_FragCoord.xy,uResolution); float len=length(d); ve
     n=normalize(n+bump); } float ro=.85,me=0.; n=normalize(n+(nf.xyz-.45)*(m>5.5&&m<6.5?.012:.24));
   if(m<1.5){ alb*=mix(.55,1.,smoothstep(.15,.4,nz.g+.12)); } else if(m<2.5){ alb=mix(vec3(.60,.37,.13),vec3(.16,.28,.21),smoothstep(.55,.78,nz.a*.6+nf.g*.5)*.75); me=.9; ro=.30+.3*g; } else if(m<3.5){ alb=vec3(.075,.058,.042)*(.7+.6*g); ro=.6; }
   else if(m<4.5){ alb=uAccent*.22; em=uAccent*(uS0.w>.5?1.5:.42); ro=.5; } else if(m<5.5){ alb=vec3(.60,.50,.33)*(.7+.5*g); if(lp.z>.02&&fract(lp.z*28.)<.32&&nz.g>.32) alb*=.5; ro=.9; } else if(m<6.5){ alb=vec3(.80,.70,.52); me=1.; ro=.07+.16*smoothstep(.45,.8,g); }
-  else if(m<7.5){ alb=vec3(.040,.030,.026)*(.6+g); ro=.5; } else if(m<8.5){ em=uEye>.5?vec3(3.2,3.0,2.2):vec3(2.0,.50,.05); } else if(m<9.5){ alb=vec3(.3,.6,.4); em=vec3(.32,1.15,.60); } else if(m<10.5){ alb=vec3(.5,.2,.1); em=vec3(1.1,.36,.16); } else if(m<11.5){ em=vec3(2.3,1.8,.85); } else if(m<12.5){ alb=vec3(.002); em=uAccent*.05*smoothstep(.0,.9,1.-lp.z); }
+  else if(m<7.5){ alb=vec3(.040,.030,.026)*(.6+g); ro=.5; } else if(m<8.5){ em=(uEye>.5?vec3(3.2,3.0,2.2):vec3(2.0,.50,.05))*(1.+uDark*2.5); } else if(m<9.5){ alb=vec3(.3,.6,.4); em=vec3(.32,1.15,.60); } else if(m<10.5){ alb=vec3(.5,.2,.1); em=vec3(1.1,.36,.16); } else if(m<11.5){ em=vec3(2.3,1.8,.85); } else if(m<12.5){ alb=vec3(.002); em=uAccent*.05*smoothstep(.0,.9,1.-lp.z); }
   else if(m<13.5){ alb=vec3(.42,.17,.045)*(.6+.8*g); me=.55; ro=.38; } else if(m<14.5){ alb=vec3(.62,.67,.70)*(.8+.3*g); me=.9; ro=.33; } else if(m<15.5){ alb=vec3(.20,.155,.105)*(.35+1.1*g)*mix(.45,1.,smoothstep(.2,.42,nz.g)); ro=.6; } else if(m<16.5){ alb=mix(vec3(.03,.12,.13),vec3(.10,.05,.14),n.x*.5+.5); me=.8; ro=.24; } else if(m<17.5){ alb=vec3(.062,.045,.034)*(.4+1.1*g); ro=.92; } 
   else if(m>26.5){ float tip=sat(lp.z*9.); alb=mix(vec3(.72,.70,.58),vec3(.20,.27,.62),tip)*(.8+.4*g); em=alb*.035; ro=.5; } // lotus bleu
   else if(m>25.5){ alb=mix(vec3(.040,.090,.028),vec3(.20,.17,.065),sat(lp.z*.75+nz.r*.7-.25))*(.6+.8*g); ro=.42; } // feuilles et tiges

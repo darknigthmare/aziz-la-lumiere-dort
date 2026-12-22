@@ -460,6 +460,10 @@
       this.pulse = null;
       this.nextBeat = 0;
       this.nextCreak = 0;
+      this.nextCrank = 0;
+      this.nextNote = 0;
+      this.noteIndex = 0;
+      this.lastNod = 'awake';
     }
 
     ensure() {
@@ -479,6 +483,22 @@
         this.compressor = this.ctx.createDynamicsCompressor?.();
         if (this.compressor) this.master.connect(this.compressor).connect(this.ctx.destination);
         else this.master.connect(this.ctx.destination);
+        // Résonance de pierre : réponse impulsionnelle calculée, sans fichier.
+        if (this.ctx.createConvolver) {
+          const rate = this.ctx.sampleRate, size = Math.ceil(rate * 2.4), impulse = this.ctx.createBuffer(2, size, rate);
+          for (let side = 0; side < 2; side++) {
+            const channel = impulse.getChannelData(side);
+            for (let index = 0, low = 0; index < size; index++) {
+              const time = index / rate;
+              low += (Math.random() * 2 - 1 - low) * (.55 * Math.exp(-time * 1.4) + .05);
+              channel[index] = low * Math.exp(-time * 2.6) * (index < rate * .012 ? 0 : 1);
+            }
+          }
+          const hall = this.ctx.createConvolver(), wet = this.ctx.createGain();
+          hall.buffer = impulse;
+          wet.gain.value = .5;
+          this.buses.effects.connect(hall).connect(wet).connect(this.master);
+        }
         this.applyMix();
         const oscillator = this.ctx.createOscillator();
         const gain = this.ctx.createGain();
@@ -558,6 +578,19 @@
         panner.pan.value = clamp(pan, -1, 1);
         gain.connect(panner).connect(this.buses[category] || this.buses.effects);
       } else gain.connect(this.buses[category] || this.buses.effects);
+      oscillator.start(now);
+      oscillator.stop(now + duration);
+    }
+
+    // Note tenue, sans glissement : berceuse et phrases du temple.
+    pluck(frequency, duration, volume) {
+      if (!this.ensure()) return;
+      const now = this.ctx.currentTime, oscillator = this.ctx.createOscillator(), gain = this.ctx.createGain();
+      oscillator.type = 'triangle';
+      oscillator.frequency.value = frequency;
+      gain.gain.setValueAtTime(volume, now);
+      gain.gain.exponentialRampToValueAtTime(.0005, now + duration);
+      oscillator.connect(gain).connect(this.buses.ambience);
       oscillator.start(now);
       oscillator.stop(now + duration);
     }
@@ -665,9 +698,39 @@
       } catch { fallback(); return false; }
     }
 
-    update(time, tension, wake, corruption) {
+    // La manivelle dit l'état d'Aziz : elle ralentit, se tait, puis la berceuse prend sa place.
+    updateAziz(time, tension, wake, nod) {
+      if (nod !== 'asleep' && time >= this.nextCrank) {
+        this.tone(nod === 'drowsy' ? 118 : 164, .045, 'square', .05, .15, 'ambience');
+        this.noise(.03, .05, .15, 'ambience');
+        this.nextCrank = time + (nod === 'drowsy' ? .95 : .36 + (100 - wake) * .0028);
+      }
+      if (nod !== 'awake') {
+        if (this.lastNod === 'awake') { this.noteIndex = 0; this.nextNote = time; }
+        this.lastNod = nod;
+        if (time < this.nextNote) return;
+        const lullaby = [293.7, 349.2, 329.6, 293.7, 233.1, 277.2, 293.7, 0];
+        const note = lullaby[this.noteIndex++ % lullaby.length];
+        if (note) this.pluck(note, 1.5, .11);
+        if (nod === 'asleep' && this.noteIndex % 4 === 0) this.noise(.9, .05, .15, 'ambience');
+        this.nextNote = time + .62;
+      } else {
+        // Réveil : la mélodie s'interrompt net, comme le dit l'archive « La berceuse sans bouche ».
+        if (this.lastNod !== 'awake') { this.noteIndex = 0; this.nextNote = time + 9; }
+        if (time >= this.nextNote && tension < .5) {
+          const scale = [110, 116.5, 138.6, 146.8, 164.8, 174.6, 196, 220];
+          this.noteIndex = clamp(this.noteIndex + Math.floor(Math.random() * 5) - 2, 0, scale.length - 1);
+          this.pluck(scale[this.noteIndex], 3.2, .075);
+          this.nextNote = time + (Math.random() < .3 ? 11 + Math.random() * 8 : .7 + Math.random() * .8);
+        }
+      }
+      this.lastNod = nod;
+    }
+
+    update(time, tension, wake, corruption, nod = 'awake') {
       if (!this.ctx || !this.master) return;
       this.applyMix();
+      this.updateAziz(time, tension, wake, nod);
       this.drone.gain.gain.value = .018 + tension * .058 + (100 - wake) / 4300 + corruption / 6000;
       if (time > this.nextBeat && tension > .26) {
         this.tone(48 + tension * 14, .095, 'sine', .045 + tension * .075, 0, 'ambience');
@@ -692,6 +755,10 @@
     resetTimeline() {
       this.nextBeat = 0;
       this.nextCreak = 0;
+      this.nextCrank = 0;
+      this.nextNote = 0;
+      this.noteIndex = 0;
+      this.lastNod = 'awake';
       this.cancelSpeech();
     }
   }
@@ -1017,6 +1084,7 @@
       this.challenge = null;
       this.noiseEvent = null;
       this.callCooldown = 0;
+      this.nod = { state: 'awake', clock: 0, time: 0, burst: 0, count: 0 };
       this.nextThreatCue = 0;
       this.threatCueRemaining = 0;
       this.audio.resetTimeline?.();
@@ -1284,7 +1352,8 @@
         this.player.battery = clamp(this.player.battery - dt * .44 * difficulty.battery, 0, 100);
         if (this.player.battery <= 0) this.player.lampOn = false;
       }
-      if (this.aziz.wake <= 0) {
+      this.updateNod(dt, difficulty);
+      if (this.aziz.wake <= 0 || this.aziz.asleep) {
         this.aziz.corruption = clamp(this.aziz.corruption + dt * 1.12, 0, 100);
         this.aziz.sync = clamp(this.aziz.sync - dt * .7, 0, 100);
       } else if (projector.link < 22) this.aziz.corruption = clamp(this.aziz.corruption + dt * .08, 0, 100);
@@ -1295,7 +1364,7 @@
       this.checkExit();
       if (this.mode !== 'playing') return;
       this.updateHud();
-      this.audio.update(this.elapsed, this.director.pressure, this.aziz.wake, this.aziz.corruption);
+      this.audio.update(this.elapsed, this.director.pressure, this.aziz.wake, this.aziz.corruption, this.nod.state);
       this.updateWeatherAudio();
       this.saveClock += dt;
       if (this.saveClock >= 18) {
@@ -1390,7 +1459,7 @@
         object.used = true;
         object.done = true;
         this.completedIds.add(object.id);
-        this.aziz.wake = clamp(this.aziz.wake + 24, 0, 100);
+        this.rouseAziz(24, '', this.aziz.asleep === true);
         this.aziz.sync = clamp(this.aziz.sync + 7, 0, 100);
         this.stats.revives++;
         this.unlock('veille', this.stats.revives >= 3);
@@ -1425,6 +1494,10 @@
 
     handleObjective(object) {
       if (object.done) return;
+      if (this.aziz.asleep) {
+        this.say(`Aziz dort : aucun faisceau. Appelez-le avec ${actionLabel(this.profile, this.input.lastDevice, 'call')}.`, 2.6);
+        return;
+      }
       const access = canOperateObjective(this.level.kind, this.aziz);
       if (this.level.mechanic === 'align' && access.projector.id === 'sweep' && access.projector.online && access.projector.link >= access.rule.minLink) {
         object.revealed = true;
@@ -1574,6 +1647,52 @@
       this.challenge = null;
     }
 
+    // Veille → assoupissement (le faisceau vacille) → sommeil (noir complet) → sursaut.
+    updateNod(dt, difficulty) {
+      const nod = this.nod, aziz = this.aziz;
+      nod.time += dt;
+      nod.burst = Math.max(0, nod.burst - dt / 1.3);
+      if (nod.state === 'awake') {
+        aziz.dim = 1 + nod.burst * (this.profile.options.reduceFlashes ? .25 : .8);
+        // Le tout premier assoupissement vient tôt : c'est lui qui apprend la règle.
+        const lesson = this.chapterIndex === 0 && !this.profile.onboardingComplete && nod.count === 0 && this.elapsed > 40;
+        nod.clock += dt * Math.max(lesson ? .2 : 0, Mechanics.nodRate(aziz.wake) * difficulty.wake);
+        if (aziz.wake <= 0 || nod.clock >= 1 && !this.challenge && this.callCooldown <= 0) {
+          Object.assign(nod, { state: 'drowsy', time: 0, count: nod.count + 1 });
+          this.audio.tone(196, .5, 'triangle', .05, 0, 'ambience');
+        }
+      } else if (nod.state === 'drowsy') {
+        const span = clamp(3.2 / difficulty.wake, 2.5, 4.6), progress = nod.time / span;
+        aziz.dim = Math.max(.15, 1 - progress * .6 - .2 * (this.profile.options.reduceFlashes ? 0 : .5 + .5 * Math.sin(nod.time * 11)));
+        if (progress >= 1) {
+          Object.assign(nod, { state: 'asleep', time: 0 });
+          aziz.asleep = true;
+          this.audio.tone(92, .9, 'sawtooth', .07);
+          this.say(`« ${Data.SLEEP.murmurs[this.chapterIndex]} »`, 3.4, 'speech');
+        }
+      } else if (aziz.wake > 0 && nod.time >= 9 * difficulty.wake) {
+        // Il finit par se réveiller seul : aucune partie ne reste bloquée dans le noir.
+        aziz.trust = clamp(aziz.trust - 2, 0, 100);
+        this.rouseAziz(12, `« ${Data.SLEEP.alone} »`, false);
+      }
+    }
+
+    rouseAziz(wake, line, startled) {
+      Object.assign(this.nod, { state: 'awake', clock: 0, time: 0, burst: startled ? 1 : 0 });
+      this.aziz.asleep = false;
+      this.aziz.wake = clamp(this.aziz.wake + wake, 0, 100);
+      if (startled) {
+        // Le sursaut inonde la salle : ce qui rampait vers vous est figé en pleine lumière.
+        for (const enemy of this.level.enemies) {
+          if (!enemy.alive || Math.hypot(enemy.x - this.player.x, enemy.y - this.player.y) > 6.5 || !this.hasLineOfSight(this.player.x, this.player.y, enemy.x, enemy.y)) continue;
+          enemy.stun = Math.max(enemy.stun || 0, enemy.type === 'pharaoh' ? .8 : 1.8);
+          enemy.state = 'stunned';
+        }
+        this.audio.tone(330, .5, 'sine', .11);
+      }
+      if (line) this.say(line, 3.2, 'speech');
+    }
+
     callAziz() {
       this.clearInactiveVeilChallenge();
       if (this.callCooldown > 0) {
@@ -1594,6 +1713,7 @@
             this.aziz.sync = clamp(this.aziz.sync + 8, 0, 100);
             this.aziz.wake = clamp(this.aziz.wake + 7, 0, 100);
           }
+          if (this.nod.state !== 'awake') this.rouseAziz(0, '', true);
           this.completeObjective(object, `Aziz reconnaît ${object.label.toLowerCase()}`);
           this.audio.voice('Je me souviens. Ne laisse pas la lumière me prendre.');
         } else this.say('Le souvenir a quitté le faisceau. Révélez-le à nouveau avant d’appeler.', 3, true);
@@ -1605,6 +1725,20 @@
         this.aziz.corruption = clamp(this.aziz.corruption + 6, 0, 100);
         this.director.surge = 1;
         this.say('Vous avez répondu au faux Aziz. Le lien vacille.', 3, true);
+        return;
+      }
+      if (this.nod.state !== 'awake') {
+        const asleep = this.nod.state === 'asleep', lines = asleep ? Data.SLEEP.woken : Data.SLEEP.caught;
+        const reply = lines[(this.nod.count - 1) % lines.length];
+        // Le rattraper à temps resserre le lien ; le tirer du sommeil le sauve sans le rassurer.
+        this.aziz.trust = clamp(this.aziz.trust + (asleep ? .4 : 1.2), 0, 100);
+        if (asleep) {
+          this.stats.revives++;
+          this.unlock('veille', this.stats.revives >= 3);
+        }
+        this.rouseAziz(asleep ? 24 : 16, `« Aziz ! La lumière ! » — « ${reply} »`, asleep);
+        this.audio.voice(reply, this.aziz.corruption >= 60);
+        this.audio.noise(.18, .11);
         return;
       }
       const wasFailing = this.aziz.wake < 28;
@@ -1648,6 +1782,10 @@
         }
         this.say('Contre-signal reconnu. La fausse voix recule.', 2.8, true);
         this.audio.tone(512, .28, 'sine', .12);
+        return;
+      }
+      if (this.aziz.asleep) {
+        this.say('Le signal se perd : personne ne tourne la manivelle. Appelez Aziz.', 2.4);
         return;
       }
       if (inRhythm) {
@@ -1842,10 +1980,12 @@
         }
 
         if (noiseHeard && enemy.type !== 'jackal') chase = true;
+        // Aziz dort, le temple s'éveille : dans le noir, tout converge vers vous.
+        if (this.aziz.asleep && distance < 14 && !fleeing) chase = true;
         if (chase && shouldMove) {
           enemy.state = lineOfSight ? 'chase' : 'investigate';
           const targetDistance = Math.hypot(targetX - enemy.x, targetY - enemy.y);
-          const pressureBoost = .86 + this.director.pressure * .3;
+          const pressureBoost = .86 + this.director.pressure * .3 + (this.aziz.asleep ? .15 : 0);
           this.moveEnemy(enemy, targetX, targetY, targetDistance, definition.speed * difficulty.enemySpeed * pressureBoost * dt, !fleeing);
         } else if (enemy.stun > 0) enemy.state = 'stunned';
         else enemy.state = 'dormant';
@@ -1970,6 +2110,8 @@
       $('#ending-text').textContent = ending.text;
       $('#ending-stats').textContent = `${formatDuration(finite(this.campaignElapsed, this.elapsed))} de campagne · confiance ${Math.round(this.aziz.trust)} · corruption ${Math.round(this.aziz.corruption)} · ${this.stats.deaths} mort(s)`;
       $('#ending-overlay').classList.add('open');
+      const scene = $('#ending-scene'), brush = scene.getContext?.('2d');
+      if (brush) Visuals.drawAziz(brush, scene.width, scene.height, Visuals.ENDING_SCENES[key]);
       $('#ending-return').focus();
       this.profile.endings = [...new Set([...this.profile.endings, key])];
       this.profile.unlocked = 6;
@@ -2073,6 +2215,7 @@
       $('#archive-count').textContent = `${this.profile.archives.length}/18`;
       $('#projector-mode').textContent = projector.label;
       document.body.classList.toggle('link-critical', projector.link < 24);
+      this.updateAzizView(projector);
       const object = this.nearestObject();
       const exitDistance = Math.hypot(this.level.exit.x - this.player.x, this.level.exit.y - this.player.y);
       const exitAngle = angleDelta(this.player.a, Math.atan2(this.level.exit.y - this.player.y, this.level.exit.x - this.player.x));
@@ -2094,6 +2237,24 @@
         prompt.textContent = '';
         prompt.classList.remove('visible');
       }
+    }
+
+    // Aziz reste visible : son corps annonce le noir avant la jauge.
+    updateAzizView(projector) {
+      const { nod, aziz } = this, view = $('#aziz-view'), call = actionLabel(this.profile, this.input.lastDevice, 'call');
+      const status = nod.state === 'asleep' ? `IL DORT · ${call}` : nod.state === 'drowsy' ? `IL S’ENDORT · ${call}` : nod.burst > 0 ? 'EN SURSAUT' : aziz.wake < 35 ? 'IL FATIGUE' : 'IL VEILLE';
+      if (view.dataset.state !== nod.state) view.dataset.state = nod.state;
+      document.body.classList.toggle('aziz-nods', nod.state !== 'awake');
+      if ($('#aziz-status').textContent !== status) $('#aziz-status').textContent = status;
+      if (this.elapsed < finite(this.nextAzizFrame, 0) && this.elapsed > finite(this.nextAzizFrame, 0) - 1) return;
+      this.nextAzizFrame = this.elapsed + .08;
+      const canvas = $('#aziz-canvas'), brush = canvas.getContext?.('2d');
+      if (!brush) return;
+      const sink = nod.state === 'asleep' ? 1 : nod.state === 'drowsy' ? clamp(nod.time / 3, 0, .85) : clamp((45 - aziz.wake) / 150, 0, .3);
+      Visuals.drawAziz(brush, canvas.width, canvas.height, {
+        time: this.profile.options.reduceMotion ? 0 : this.elapsed, nod: sink, tint: projector.tint,
+        beam: projector.online ? projector.power / 1.42 * projector.link / 100 : 0, child: clamp((aziz.corruption - 20) / 60, 0, 1), startled: nod.burst > .2
+      });
     }
 
     showChapterBanner() {
@@ -2119,7 +2280,7 @@
       tutorial.classList.add('visible');
       if (this.stats.signals === 0) tutorial.innerHTML = `<b>1 · LIER LE PROJECTEUR</b><span>${actionLabel(this.profile, this.input.lastDevice, 'signal')} : transmettez le code à Aziz et choisissez Focalisé.</span>`;
       else if (this.objectiveCount === 0) tutorial.innerHTML = `<b>2 · CHARGER UN SCEAU</b><span>Approchez un sceau, visez-le puis ${actionLabel(this.profile, this.input.lastDevice, 'interact')}. Restez dans le faisceau.</span>`;
-      else if (this.player.battery > 70) tutorial.innerHTML = `<b>3 · GÉRER LA NUIT</b><span>${actionLabel(this.profile, this.input.lastDevice, 'lamp')} coupe la lampe. ${actionLabel(this.profile, this.input.lastDevice, 'call')} appelle Aziz mais le bruit attire le Chacal.</span>`;
+      else if (this.player.battery > 70) tutorial.innerHTML = `<b>3 · GÉRER LA NUIT</b><span>${actionLabel(this.profile, this.input.lastDevice, 'lamp')} coupe la lampe. ${actionLabel(this.profile, this.input.lastDevice, 'call')} réveille Aziz quand le faisceau vacille ; le bruit attire le Chacal.</span>`;
       else {
         this.profile.onboardingComplete = true;
         this.storage.saveProfile(this.profile);
@@ -2284,7 +2445,7 @@
         player: { ...this.player, a: this.player.a + shake / camera.focal },
         elapsed: this.elapsed, flashTime: this.flashTime, objectiveComplete: this.objectiveComplete,
         signalActive: this.signalCooldown > 0, veil: this.challenge?.type === 'veil',
-        weather: Atmosphere.weatherAt(this.chapterIndex, this.elapsed), lightning: Atmosphere.lightningAt(this.chapterIndex, this.elapsed),
+        weather: Atmosphere.weatherAt(this.chapterIndex, this.elapsed), lightning: Atmosphere.lightningAt(this.chapterIndex, this.elapsed), dark: this.aziz.asleep === true,
         celestial: Atmosphere.celestial(this.chapterIndex)
       });
       if (!image) return false;
@@ -3247,6 +3408,24 @@
     deferredInstall = null;
     $('#install-game').hidden = true;
   };
+
+  // À l'écran-titre aussi, Aziz s'endort si personne ne lui parle ; le moindre geste rallume le projecteur.
+  let titleIdle = 0;
+  const tagline = $('.tagline'), taglineText = tagline.textContent;
+  setInterval(() => {
+    const title = $('#title-screen');
+    if (document.hidden || profile.options.reduceMotion || !title.classList.contains('active') || $$('.overlay.open').length) titleIdle = 0;
+    else if (++titleIdle === 14) {
+      title.classList.add('aziz-asleep');
+      tagline.textContent = '« Aziz ? … Aziz ! La lumière ! »';
+    }
+  }, 1000);
+  for (const type of ['pointermove', 'pointerdown', 'keydown']) addEventListener(type, () => {
+    titleIdle = 0;
+    if (!$('#title-screen').classList.contains('aziz-asleep')) return;
+    $('#title-screen').classList.remove('aziz-asleep');
+    tagline.textContent = taglineText;
+  }, { capture: true, passive: true });
 
   applyOptions();
   $$('[data-build-revision]').forEach(node => { node.textContent = window.AZIZ_RELEASE?.revision || 'révision locale'; });

@@ -420,7 +420,7 @@
         uGlow: pack(32, a => glows.forEach((s, i) => a.set([s.x, s.y, s.dimensions.height * .62, 5], i * 4))),
         uGlowColor: pack(24, a => glows.forEach((s, i) => a.set(linear(s.color).map(value => value * s.glow), i * 3))),
         uMatA: material.a, uMatB: material.b, uWet: weather.wetness, uRain: weather.rain, uSand: weather.dust, uDetail: tier.detail, uContrast: options.highContrast ? 3.2 : 1,
-        uWindDir: wind, uWind: weather.wind, uFrame: this.frame % 1024
+        uWindDir: wind, uWind: weather.wind, uFrame: this.frame % 1024, uDark: state.dark ? 1 : 0
       };
 
       // 1. Éclairage indirect. Le cache converge avant la première image d'une zone.

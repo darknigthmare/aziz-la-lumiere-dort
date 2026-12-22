@@ -44,6 +44,13 @@
     ['cartographe','Sous chaque pierre','Visiter les six chapitres.'],['miroir','Soleil — Silence — Soleil','Utiliser le signal dix fois.'],
     ['collection','Mémoire intacte','Importer une sauvegarde valide.'],['fin_campagne','La lumière dort','Terminer la campagne.']
   ].map(a=>({id:a[0],title:a[1],description:a[2]}));
+  // Répliques d’Aziz autour du sommeil. Les murmures suivent les chapitres.
+  const SLEEP={
+    murmurs:['…dix-neuf porteurs… je n’en compte que dix-huit…','…mon reflet… il a lâché la manivelle avant moi…','…qui répète mon nom, en bas ?…','…le cerf-volant… ne lâche pas la ficelle…','…un, trois, cinq… encore cinq minutes…','…il me demande de poser la lumière…'],
+    caught:['Hein ? Oui… la lumière. Je la tiens.','Je ne dormais pas. Je… réfléchissais.','La manivelle est si lourde. Parle-moi encore.'],
+    woken:['La lumière ! Pardon… pardon. Elle revient.','J’ai rêvé qu’un enfant tenait la lampe à ma place.','Combien de temps ? Tu es encore là ? Réponds !'],
+    alone:'J’ai dormi… Pourquoi ne m’as-tu pas appelé ?'
+  };
   const ENDINGS={
     true_dawn:{title:"L’Aube véritable",text:"Le code silencieux traverse la poussière. Aziz répond avec le rythme convenu. Les miroirs rendent au pharaon son absence et vous remontez ensemble vers un matin pâle."},
     guardian:{title:'Le Gardien',text:"Vous maintenez le dernier miroir tandis qu’Aziz remonte. Bien plus tard, une lampe s’allume encore sous le sable lorsqu’on prononce votre nom."},
@@ -262,5 +269,5 @@
   }
   const CHAPTERS=CHAPTER_SPECS.map(buildChapter);
   const totalInteractives=CHAPTERS.reduce((n,c)=>n+c.objects.length,0);
-  return Object.freeze({VERSION,DIFFICULTIES,THREATS,ARCHIVES,ACHIEVEMENTS,ENDINGS,CHAPTERS,totalInteractives});
+  return Object.freeze({VERSION,DIFFICULTIES,THREATS,ARCHIVES,ACHIEVEMENTS,SLEEP,ENDINGS,CHAPTERS,totalInteractives});
 });

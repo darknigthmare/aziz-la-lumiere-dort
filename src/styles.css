@@ -204,3 +204,25 @@ body.large-text{font-size:inherit}
 @media (max-height:480px) and (orientation:landscape){
   #message-stack{width:50vw;top:26%}
 }
+
+/* Aziz, vu à la surface : ses gestes annoncent le noir. */
+#aziz-view{position:absolute;left:1rem;bottom:11.6rem;width:190px;border:1px solid #5b4025;background:#050403;transition:border-color .2s,box-shadow .2s}
+#aziz-canvas{display:block;width:100%;height:auto}
+#aziz-view span{display:block;padding:.28rem .45rem;color:#a89270;font-size:.6rem}
+#aziz-view b{color:#f0c879}
+#aziz-view[data-state=drowsy]{border-color:#f0b050;box-shadow:0 0 0 2px #f0b05088}
+#aziz-view[data-state=asleep]{border-color:#e06a4e;box-shadow:0 0 0 3px #e06a4e99}
+#aziz-view[data-state=asleep] b{color:#ffab92}
+#ending-scene{display:block;width:auto;max-width:100%;height:auto;max-height:44vh;margin:0 auto;border:1px solid var(--line)}
+.temple-sky{transition:filter .5s ease-out}
+.aziz-asleep .temple-sky{filter:brightness(.13) saturate(.5);transition:filter 2.8s ease-in}
+@media (pointer:coarse),(max-width:740px){
+  #aziz-view{left:auto;right:max(.5rem,env(safe-area-inset-right));top:7.2rem;bottom:auto;width:108px}
+  #aziz-view span{padding:.2rem .3rem;font-size:.5rem}
+}
+@media (max-height:620px){#aziz-view{width:112px}}
+@media (max-height:480px) and (orientation:landscape){#aziz-view{left:max(.5rem,env(safe-area-inset-left));right:auto;top:6.4rem;width:92px}}
+.aziz-nods #touch-controls button[data-action=call]{border-color:#ffb25e;background:#6b3a14f0;color:#fff1d6;box-shadow:0 0 0 3px #ffb25e88}
+@media (pointer:coarse),(max-width:740px){#message-stack{top:26%}}
+@media (max-height:620px){#ending-scene{max-height:24vh}}
+@media (max-height:480px) and (orientation:landscape){#message-stack{top:33%}}

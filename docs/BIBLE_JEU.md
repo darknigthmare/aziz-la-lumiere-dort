@@ -36,6 +36,8 @@ La tension vient du partage d’attention : observer la menace tout en surveilla
 | Lampe personnelle | Source d’appoint à huile | Ressource distincte du projecteur |
 | Magnésium | Réponse proche contre une menace visible | Ne doit pas agir partout sans cible |
 
+**L’endormissement est le moment central du jeu** : assoupissement annoncé (vignette, manivelle, faisceau), noir complet, menaces en marche, appel, retour brutal de la lumière. Les trois signes sont redondants pour rester lisibles sans son ou sans image du faisceau. Aucun noir n’est définitif tant qu’il reste de la vigilance : Aziz finit par se réveiller, au prix du lien. L’enfant qui se tient derrière lui dans la vignette mesure la corruption.
+
 Vigilance, synchronisation, confiance et corruption sont des états distincts. L’interface et les dialogues doivent expliquer ce qu’un choix modifie. Les codes ne doivent pas être confondus : **Soleil—Silence—Soleil** concerne la communication ; **Soleil—Souffle—Silence** une énigme de pierres. [S2]
 
 ## 5. Menaces et contre-jeu

@@ -296,6 +296,98 @@
     context.restore();
   }
 
-  return Object.freeze({ WORLD, PROPS, ENEMIES, propMetrics, enemyMetrics, createCamera, projectSprite,
+  // Les quatre fins réutilisent la même scène, avec un autre ciel et une autre lumière.
+  const ENDING_SCENES = Object.freeze({
+    true_dawn: { time: 1, nod: 0, beam: 0, child: 0, sky: ['#2b3a5c', '#e08a4e', '#ffd894'], sun: true, companion: true, backlit: '#ffd9a0' },
+    guardian: { time: 1, nod: .12, beam: 0, child: 0, sky: ['#0a1020', '#2b2438', '#7a4a34'], buried: true, backlit: '#e0a060' },
+    false_light: { time: 1, nod: 0, beam: 1.6, child: .45, sky: ['#b9a67c', '#e9d6a6', '#fff4d2'], startled: true, stars: false, backlit: '#fffbe8' },
+    eternal_sleep: { time: 1, nod: 1, beam: 0, child: 1, sky: ['#000000', '#0b0a12', '#2c1012'], backlit: '#6a2a2a' }
+  });
+
+  // Aziz à la surface : torse de profil, manivelle, projecteur. nod 0 veille → 1 dort.
+  function drawAziz(context, width, height, { time = 0, nod = 0, beam = 0, child = 0, tint = '#ffe0a0', sky = ['#04060d', '#0b0e18', '#3a2114'], sun = false, backlit = false, stars = !sun, companion = false, buried = false, startled = false }) {
+    const awake = 1 - nod;
+    context.save();
+    context.scale(height, height);
+    context.lineWidth = .012;
+    // En contre-jour, les personnages deviennent des silhouettes cernées par la lumière.
+    const tone = color => backlit ? '#0b0807' : color, w = width / height, fill = (points, color) => path(context, points, color);
+    const air = context.createLinearGradient(0, 0, 0, .8);
+    sky.forEach((color, index) => air.addColorStop(index / 2, color));
+    context.fillStyle = air;
+    context.fillRect(0, 0, w, 1);
+    if (sun) {
+      const halo = context.createRadialGradient(1.28, .62, .02, 1.28, .62, .6);
+      halo.addColorStop(0, '#fff6d6'); halo.addColorStop(.16, '#ffe2a0'); halo.addColorStop(1, 'rgba(255,190,110,0)');
+      context.fillStyle = halo; context.fillRect(0, 0, w, 1);
+    }
+    if (stars) for (let star = 0; star < 26; star++) {
+      context.fillStyle = `rgba(230,225,205,${.2 + star % 5 * .12})`;
+      context.fillRect(star * .7548777 % 1 * w, star * .5698403 % 1 * .5, .006, .006);
+    }
+    fill([[.02, .74], [.24, .48], [.46, .74]], '#0d0a0b'); fill([[1.02, .74], [1.20, .56], [1.38, .74]], '#120d0c');
+    fill([[0, .73], [.5, .71], [1.1, .74], [w, .71], [w, 1], [0, 1]], '#17100b');
+    if (buried) {
+      const glow = context.createLinearGradient(0, .95, 0, .1);
+      glow.addColorStop(0, 'rgba(255,214,140,.9)'); glow.addColorStop(1, 'rgba(255,214,140,0)');
+      fill([[1.30, .95], [1.40, .95], [1.56, .02], [1.14, .02]], glow);
+    }
+    // Faisceau vers la fosse.
+    if (beam > .02) {
+      const ray = context.createLinearGradient(1.28, 0, w, 0), alpha = clamp(beam, 0, 1);
+      ray.addColorStop(0, tint); ray.addColorStop(1, 'rgba(255,220,150,0)');
+      context.globalAlpha = .25 + alpha * .7;
+      fill([[1.27, .50], [1.27, .60], [w, .60 + .34], [w, .52]], ray);
+      context.globalAlpha = 1;
+    }
+    // L'enfant de la lentille n'apparaît qu'avec la corruption, derrière l'épaule.
+    if (child > 0) {
+      context.globalAlpha = child * .85;
+      ellipse(context, .20, .52, .062, .072, '#d9d2c4'); fill([[.12, 1], [.14, .62], [.20, .58], [.26, .62], [.29, 1]], '#b9b1a4');
+      ellipse(context, .222, .515, .010, .014, '#050404'); ellipse(context, .180, .515, .009, .013, '#050404');
+      context.globalAlpha = 1;
+    }
+    if (backlit) { context.shadowColor = backlit; context.shadowBlur = height * .022; }
+    if (companion) {
+      ellipse(context, .24, .42, .068, .080, tone('#6d4b36')); fill([[.13, .37], [.35, .37], [.31, .33], [.29, .28], [.20, .28], [.17, .33]], tone('#8d7450'));
+      fill([[.08, 1], [.12, .58], [.21, .50], [.31, .55], [.38, 1]], tone('#4b3d2c'));
+    }
+    // Projecteur, socle et roue.
+    fill([[1.00, 1], [1.02, .66], [1.26, .66], [1.28, 1]], tone('#2b1c10')); fill([[1.02, .66], [1.26, .66], [1.26, .69], [1.02, .69]], tone('#5a3d20'));
+    path(context, [[.98, .47], [1.25, .45], [1.25, .65], [.98, .63]], tone('#5e4526'), tone('#a37c43'));
+    line(context, [[1.05, .465], [1.05, .635]], tone('#a37c43')); line(context, [[1.17, .455], [1.17, .645]], tone('#a37c43'));
+    ellipse(context, 1.255, .55, .028, .10, beam > .02 ? '#fff3cf' : tone('#2a2622'), tone('#b98f50'));
+    const turn = nod > .95 ? .6 : time * (1.2 + awake * 3.6), hub = [.93, .60];
+    context.lineWidth = .014;
+    ellipse(context, hub[0], hub[1], .092, .092, 'rgba(0,0,0,0)', tone('#8c6a3a'));
+    for (let spoke = 0; spoke < 3; spoke++) { const a = turn + spoke * Math.PI / 3; line(context, [[hub[0] - Math.cos(a) * .09, hub[1] - Math.sin(a) * .09], [hub[0] + Math.cos(a) * .09, hub[1] + Math.sin(a) * .09]], tone('#8c6a3a')); }
+    // Corps : il s'affaisse, la main glisse de la roue.
+    const slump = nod * .07, lit = tone(beam > .02 ? '#7a5b38' : '#3f2f20');
+    const hand = nod > .95 ? [.80, .93] : [hub[0] + Math.cos(turn) * .075, hub[1] + Math.sin(turn) * .075];
+    fill([[.34, 1], [.38, .68 + slump], [.50, .57 + slump], [.66, .58 + slump], [.74, .70 + slump], [.76, 1]], tone('#38291b'));
+    fill([[.66, .58 + slump], [.74, .70 + slump], [.76, 1], [.70, 1], [.67, .72 + slump]], lit);
+    context.lineCap = 'round'; context.lineWidth = .074;
+    const elbow = [.74, .84 + slump * .5];
+    line(context, [[.62, .66 + slump], elbow], tone('#4a3724')); line(context, [elbow, hand], tone('#4a3724'));
+    ellipse(context, hand[0], hand[1], .032, .030, tone('#9a6b48'));
+    // Tête : pivot à la nuque.
+    context.translate(.57, .56 + slump);
+    context.rotate(nod * .85 + (nod > .3 && nod < .95 ? Math.sin(time * 5) * .06 : 0));
+    fill([[-.05, .05], [-.045, -.06], [.045, -.06], [.06, .05]], tone('#7d5539'));
+    path(context, [[-.085, -.10], [-.06, -.25], [.07, -.26], [.095, -.18], [.125, -.13], [.098, -.115], [.092, -.06], [.05, -.03], [-.04, -.05]], tone('#9a6b48'));
+    fill([[.055, -.085], [.112, -.098], [.095, -.075], [.06, -.066]], tone('#1d130d')); // moustache
+    path(context, [[-.115, -.17], [-.12, -.27], [-.05, -.345], [.05, -.34], [.105, -.27], [.10, -.215], [-.02, -.20], [-.10, -.13]], tone('#cfc0a0'), tone('#8f8064'));
+    context.lineWidth = .009;
+    line(context, [[-.11, -.24], [.10, -.28]], tone('#8f8064')); line(context, [[-.08, -.19], [.095, -.235]], tone('#8f8064'));
+    fill([[-.11, -.16], [-.07, -.14], [-.10, .06], [-.15, .07]], tone('#b9aa8b'));
+    // Œil : ouvert, lourd, fermé, écarquillé.
+    if (nod > .6) line(context, [[.045, -.168], [.062, -.160], [.080, -.166]], tone('#20140c'));
+    else { ellipse(context, .063, -.170, .018, startled ? .019 : .012 * (1 - nod * .8), tone('#efe6d2')); ellipse(context, .069, -.169, .008, .009, tone('#120b07')); }
+    context.lineWidth = .012;
+    line(context, startled ? [[.035, -.212], [.092, -.208]] : [[.035, -.196], [.092, -.192]], tone('#20140c'));
+    context.restore();
+  }
+
+  return Object.freeze({ drawAziz, ENDING_SCENES, WORLD, PROPS, ENEMIES, propMetrics, enemyMetrics, createCamera, projectSprite,
     sceneFilter, drawProp, viewmodelLayout, drawViewmodel });
 });

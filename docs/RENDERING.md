@@ -46,6 +46,9 @@ AZIZ n'embarque ni Lumen, ni Nanite, ni Unreal Engine.
   combine réfraction, absorption selon l'épaisseur, reflets de l'image puis reflets
   tracés, Fresnel et poussière de rive ; les caustiques éclairent le fond et les murs.
   Lotus bleus et papyrus y poussent : décor seulement, on les traverse.
+- **Sommeil d'Aziz.** `aziz.dim` module la puissance du projecteur dans les deux rendus ;
+  endormi, il s'éteint et les yeux des menaces s'intensifient (`uDark`). Le portrait du HUD
+  et les scènes de fin partagent `drawAziz` (`src/visuals.js`), dessiné sans image.
 - **Défaite d'une menace.** Elle se dissout en braises pendant 1,6 s ; elle est déjà
   inoffensive et cet état n'est pas sauvegardé.
 - **Colonnes.** Fûts papyriformes tracés avec les murs ; elles arrêtent lumière et regard.

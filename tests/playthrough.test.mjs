@@ -49,9 +49,11 @@ function play(difficulty, { limit = 5400 } = {}) {
     if (goal.type === 'mirror' && !goal.revealed || goal.type === 'finalMirror' && !goal.revealed) want = 'sweep';
 
     if (hunter && fleeing) {
-      const refuge = [level.start, level.exit, ...level.objects].map(point => ({ point, gap: Math.hypot(point.x - hunter.x, point.y - hunter.y), steps: route(point).length })).filter(item => item.steps).sort((a, b) => b.gap - b.steps * .5 - a.gap + a.steps * .5)[0];
+      const refuge = [level.start, level.exit, ...level.objects].map(({ x, y }) => ({ x, y })).map(point => ({ point, gap: Math.hypot(point.x - hunter.x, point.y - hunter.y), steps: route(point).length || 12 + route(point, level.grid).length })).filter(item => item.gap > 6).sort((a, b) => b.gap - b.steps * .5 - a.gap + a.steps * .5)[0];
       if (refuge && tick % 30 === 0 || goal.id === hunter.id) goal = refuge?.point || goal;
       held.add('ShiftLeft');
+      // Acculé : le magnésium fige même le Pharaon une seconde, le temps de passer.
+      if (reach(hunter) < 1 && !(hunter.stun > 0) && player.flashes > 0 && sees(hunter)) pressed.add('Space');
     }
     const threat = level.enemies.filter(enemy => enemy.alive && sees(enemy) && (enemy.type !== 'pharaoh' || game.objectiveComplete)).sort((a, b) => reach(a) - reach(b))[0];
     const waiting = goal && !fleeing && goal !== level.exit && goal !== boss && reach(goal) < 1.2 && sees(goal);
@@ -70,6 +72,7 @@ function play(difficulty, { limit = 5400 } = {}) {
       }
     } else {
       if (tick % 6 === 0 || !path.length) path = route(goal);
+      if (!path.length) path = route(goal, level.grid);
       // La case occupée fait partie du chemin : y revenir ferait osciller.
       while (path.length && (reach(path[0]) < .15 || path.length > 1 && reach(path[1]) < 1.02)) path.shift();
       walk = path[0] || goal;
@@ -77,7 +80,7 @@ function play(difficulty, { limit = 5400 } = {}) {
     }
     if (game.challenge?.type === 'veil') { if (game.signalCooldown <= 0) pressed.add('KeyC'); }
     else if (aziz.mode !== want && !game.ritual && !game.challenge && game.elapsed - game.lastSignal > 1.5) pressed.add('KeyC');
-    if (!game.challenge && aziz.wake < 45 && game.callCooldown <= 0) pressed.add('KeyF');
+    if (!game.challenge && (aziz.wake < 45 || game.nod.state !== 'awake') && game.callCooldown <= 0) pressed.add('KeyF');
     if (!player.lampOn && player.battery > 0) pressed.add('KeyL');
 
     const turn = wrap(Math.atan2(aim.y - player.y, aim.x - player.x) - player.a);

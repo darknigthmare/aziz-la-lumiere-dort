@@ -21,10 +21,11 @@ Production : [aziz-la-lumiere-dort.vercel.app](https://aziz-la-lumiere-dort.verc
 - Moteur WebGL2 autonome : ciel et nuages volumétriques, météo évolutive, éclairage indirect dynamique, brume et faisceaux, matériaux diffusés en flux, eau simulée, objets et menaces en volume. Voir [RENDERING.md](docs/RENDERING.md).
 - Rendu Canvas 2,5D d’origine conservé en repli automatique, cartes entièrement connectées, collisions, occlusion lumineuse et silhouettes propres aux menaces.
 - Six plans dessinés à la main : salles à colonnes, bassins, boucles d’évitement et indices placés avant les énigmes.
+- Aziz visible à la surface : il pique du nez, le faisceau vacille, puis le noir complet met le temple en marche. L’appeler rallume la lumière en sursaut.
 - Trois modes de projecteur — Balayage, Focalisé et Rempart — avec lien, stabilité, synchronisation et corruption d’Aziz.
 - Six IA distinctes : immobilité sous faisceau, drain de lampe, chasse au bruit, angles morts, faux appels et boss conditionnel.
 - Énigmes dédiées par chapitre : canalisation, alignement, séquences, reconnaissance de souvenirs et ordre rituel.
-- Directeur de tension avec pics, respiration, bruits spatialisés et audio procédural dynamique.
+- Directeur de tension avec pics, respiration, bruits spatialisés et audio procédural dynamique : résonance de pierre, manivelle qui ralentit, berceuse quand Aziz dort.
 - Sauvegarde automatique, points de contrôle, sélection des chapitres et import/export JSON validé.
 - Menu Campagne, difficulté expliquée avant le départ, résumé de reprise et options accessibles depuis la pause.
 - Collection par catégorie et chapitre, filtres découvert/manquant, conditions des succès publics et relecture des fins découvertes.

@@ -160,7 +160,7 @@ function activeGame(env) {
     player: structuredClone(initial.player), aziz: structuredClone(initial.aziz),
     stats: structuredClone(env.DEFAULT_STATS), chapterStats: structuredClone(env.DEFAULT_CHAPTER_STATS),
     completedIds: new Set(), objectiveComplete: false, mode: 'playing', chapterIndex: 0,
-    elapsed: 23, flashTime: 0, callCooldown: 0, signalCooldown: 0, hitClock: 0,
+    nod: { state: 'awake', clock: 0, time: 0, burst: 0, count: 0 }, elapsed: 23, flashTime: 0, callCooldown: 0, signalCooldown: 0, hitClock: 0,
     saveClock: 17.99, toastTimer: 0, noiseEvent: null, director: { grace: 0, surge: 0, pressure: 0 },
     input: { pollGamepad: () => ({ moveX: 0, moveY: 0, turn: 0, run: false }),
       take: () => false, down: () => false, touchX: 0, touchY: 0, turn: 0, reset() {} },

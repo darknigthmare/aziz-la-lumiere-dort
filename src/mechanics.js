@@ -64,11 +64,18 @@
     const link = projectorLink(aziz);
     return Object.freeze({
       ...mode,
+      // Aziz qui pique du nez laisse faiblir le faisceau ; réveillé en sursaut, il le pousse trop fort.
+      power: mode.power * clamp(finite(aziz.dim, 1), 0, 2),
       link,
-      online: finite(aziz.wake, 0) > 0 && link >= 8,
+      online: finite(aziz.wake, 0) > 0 && link >= 8 && aziz.asleep !== true,
       stable: link >= 34,
       compromised: finite(aziz.corruption, 0) >= 62
     });
+  }
+
+  // Part d'assoupissement accumulée par seconde : rare quand il est frais, pressante quand il est épuisé.
+  function nodRate(wake) {
+    return 1 / 95 + clamp((80 - finite(wake, 0)) / 80, 0, 1) / 16;
   }
 
   function objectiveRule(kind) {
@@ -175,6 +182,7 @@
     nextProjectorMode,
     projectorLink,
     projectorState,
+    nodRate,
     objectiveRule,
     canOperateObjective,
     tensionTarget,

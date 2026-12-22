@@ -71,7 +71,7 @@ function activeGame(env, chapterIndex = 0) {
     aziz: { wake: 100, trust: 80, corruption: 0, sync: 80, mode: 'focus' },
     stats: structuredClone(env.DEFAULT_STATS), chapterStats: structuredClone(env.DEFAULT_CHAPTER_STATS),
     completedIds: new Set(), objectiveCount: 0, objectiveComplete: false, mode: 'playing', elapsed: 0,
-    flashTime: 0, callCooldown: 0, signalCooldown: 0, hitClock: 0, stepClock: 0, saveClock: 0, toastTimer: 0,
+    nod: { state: 'awake', clock: 0, time: 0, burst: 0, count: 0 }, flashTime: 0, callCooldown: 0, signalCooldown: 0, hitClock: 0, stepClock: 0, saveClock: 0, toastTimer: 0,
     director: { grace: 0, surge: 0, pressure: 0 },
     audio: { step() {}, tone() {}, update() {} }, updateRitual() {}, updateChallenge() {}, updateEnemies() {}, updateDirector() {}, updateHud() {}, checkExit() {},
     movePlayer(x, y) { this.player.x = x; this.player.y = y; }

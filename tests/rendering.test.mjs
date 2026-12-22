@@ -383,7 +383,7 @@ test('WD-018 : la luminosité bornée est appliquée au contexte de rendu', () =
 
 function isolatedUpdate(game) {
   Object.assign(game, {
-    mode: 'playing', chapterIndex: 0, callCooldown: 0, signalCooldown: 0, hitClock: 0,
+    mode: 'playing', chapterIndex: 0, nod: { state: 'awake', clock: 0, time: 0, burst: 0, count: 0 }, callCooldown: 0, signalCooldown: 0, hitClock: 0,
     saveClock: 0, toastTimer: 0, noiseEvent: null,
     director: { grace: 0, surge: 0, pressure: 0 },
     input: { pollGamepad: () => ({ moveX: 0, moveY: 0, turn: 0, run: false }),

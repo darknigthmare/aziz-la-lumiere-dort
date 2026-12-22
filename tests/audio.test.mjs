@@ -171,3 +171,21 @@ test('WD-041 : une nouvelle replique sans voix locale invalide aussi une ancienn
   env.spoken[0].onerror({ error: 'synthesis-failed' });
   assert.deepEqual(env.fallbacks, ['Réplique actuelle écrite.']);
 });
+
+test('Sommeil : la manivelle se tait et la berceuse commence dès l’assoupissement, puis s’arrête net au réveil', () => {
+  const { audio } = environment(), notes = [], cranks = [];
+  audio.resetTimeline();
+  audio.pluck = frequency => notes.push(frequency);
+  audio.tone = () => cranks.push(1);
+  audio.noise = () => {};
+  audio.updateAziz(0, 1, 80, 'awake');
+  audio.updateAziz(1, 1, 80, 'drowsy');
+  assert.equal(notes.length, 1);
+  const before = cranks.length;
+  audio.updateAziz(9, 1, 80, 'asleep');
+  assert.equal(cranks.length, before);
+  assert.equal(notes.length, 2);
+  audio.updateAziz(9.7, 1, 80, 'awake');
+  audio.updateAziz(10.5, 0, 80, 'awake');
+  assert.equal(notes.length, 2);
+});
