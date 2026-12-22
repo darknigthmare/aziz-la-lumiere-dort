@@ -65,7 +65,8 @@
     return Object.freeze({
       ...mode,
       // Aziz qui pique du nez laisse faiblir le faisceau ; réveillé en sursaut, il le pousse trop fort.
-      power: mode.power * clamp(finite(aziz.dim, 1), 0, 2),
+      // Dans le rayon, le joueur en renvoie une part plus vive devant lui.
+      power: mode.power * clamp(finite(aziz.dim, 1), 0, 2) * (aziz.inRay === true ? 1.35 : 1),
       link,
       online: finite(aziz.wake, 0) > 0 && link >= 8 && aziz.asleep !== true,
       stable: link >= 34,
@@ -164,6 +165,57 @@
     return result;
   }
 
+  // Nord, est, sud, ouest : même ordre que l'orientation des miroirs.
+  const HEADINGS = Object.freeze([[0, -1], [1, 0], [0, 1], [-1, 0]]);
+
+  // Trajet du rayon entre deux points : couloirs droits préférés, un relais par virage.
+  // « heading » impose la direction de départ, celle que donne un miroir bien orienté.
+  function traceBeam(level, from, to, heading = -1) {
+    const { grid, w, h } = level, cell = point => Math.floor(point.y) * w + Math.floor(point.x);
+    const busy = new Set([level.start, level.exit, ...level.objects].map(cell));
+    const origin = cell(from), target = cell(to);
+    const cost = new Float64Array(w * h * 4).fill(Infinity), previous = new Int32Array(w * h * 4).fill(-1), open = [];
+    for (let side = 0; side < 4; side++) if (heading < 0 || side === heading) { cost[origin * 4 + side] = 0; open.push(origin * 4 + side); }
+    let last = -1;
+    while (open.length) {
+      let best = 0;
+      for (let index = 1; index < open.length; index++) if (cost[open[index]] < cost[open[best]]) best = index;
+      const state = open.splice(best, 1)[0], at = state >> 2, side = state & 3;
+      if (at === target) { last = state; break; }
+      for (let turn = 0; turn < 4; turn++) {
+        // Ni demi-tour, ni virage au-dessus d'un objet.
+        if (turn !== side && (at === origin || (turn + 2) % 4 === side || busy.has(at))) continue;
+        const x = at % w + HEADINGS[turn][0], y = Math.floor(at / w) + HEADINGS[turn][1];
+        if (grid[y]?.[x] !== 0) continue;
+        const next = (y * w + x) * 4 + turn, price = cost[state] + 1 + (turn !== side ? 9 : 0) + (busy.has(next >> 2) && next >> 2 !== target ? 12 : 0);
+        if (price >= cost[next]) continue;
+        if (cost[next] === Infinity) open.push(next);
+        cost[next] = price; previous[next] = state;
+      }
+    }
+    if (last < 0) return [];
+    const points = [{ x: to.x, y: to.y }];
+    for (let state = last; previous[state] >= 0; state = previous[state]) {
+      const before = previous[state];
+      if ((before & 3) !== (state & 3) || (before >> 2) === origin) points.push({ x: (before >> 2) % w + .5, y: Math.floor((before >> 2) / w) + .5 });
+    }
+    return points.reverse();
+  }
+
+  // Le réseau d'un chapitre : de la voûte au premier mécanisme, puis de l'un à l'autre, puis jusqu'à la sortie.
+  function planBeam(level, source) {
+    const steps = level.objects.filter(object => object.type === level.kind);
+    const chain = level.sequence ? level.sequence.map(slot => steps.find(object => object.sequenceSlot === slot)) : steps;
+    const stops = [source, ...chain, level.exit];
+    const legs = stops.slice(1).map((stop, index) => traceBeam(level, stops[index], stop, index && level.mechanic === 'align' ? chain[index - 1].targetOrientation : -1));
+    return { chain: chain.map(object => object.id), legs };
+  }
+
+  function segmentDistance(x, y, a, b) {
+    const dx = b.x - a.x, dy = b.y - a.y, along = clamp(((x - a.x) * dx + (y - a.y) * dy) / (dx * dx + dy * dy || 1), 0, 1);
+    return Math.hypot(a.x + dx * along - x, a.y + dy * along - y);
+  }
+
   function angleDelta(from, to) {
     return Math.atan2(Math.sin(to - from), Math.cos(to - from));
   }
@@ -188,6 +240,9 @@
     tensionTarget,
     endingKey,
     findGridRoute,
+    HEADINGS,
+    planBeam,
+    segmentDistance,
     angleDelta,
     formatDuration
   });

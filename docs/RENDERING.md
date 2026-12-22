@@ -27,6 +27,9 @@ AZIZ n'embarque ni Lumen, ni Nanite, ni Unreal Engine.
 - **Éclairage indirect.** Un cache d'irradiance de 4 × 4 sondes par case lance des
   rayons à chaque image et réinjecte ses propres résultats : rebonds multiples de la
   lampe, du projecteur, du magnésium, de la lune et du ciel.
+- **Rayon d'Aziz.** Trajet calculé au chargement (couloirs droits, un relais par virage).
+  Les dix segments les plus proches éclairent la scène et sont tracés par distance
+  exacte au regard, masqués par la profondeur ; le repli Canvas les masque par colonne.
 - **Volumes.** Brume, poussière, faisceaux et rayons de lune sont intégrés le long de
   la vue ; pluie et sable restent sous les brèches.
 - **Diffusion des textures.** Une version 128² s'affiche aussitôt, puis les tuiles

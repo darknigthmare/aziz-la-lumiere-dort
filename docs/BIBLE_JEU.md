@@ -38,6 +38,8 @@ La tension vient du partage d’attention : observer la menace tout en surveilla
 
 **L’endormissement est le moment central du jeu** : assoupissement annoncé (vignette, manivelle, faisceau), noir complet, menaces en marche, appel, retour brutal de la lumière. Les trois signes sont redondants pour rester lisibles sans son ou sans image du faisceau. Aucun noir n’est définitif tant qu’il reste de la vigilance : Aziz finit par se réveiller, au prix du lien. L’enfant qui se tient derrière lui dans la vignette mesure la corruption.
 
+**Le rayon relie le temple.** Il descend de la première brèche et n’atteint un mécanisme que si le précédent est accompli ; accomplir le dernier l’envoie sur la sortie. Un mécanisme hors du rayon ne répond pas, un miroir mal tourné le perd contre un mur. Les suites sonores et rituelles n’affichent pas leur prochain élément, pour ne pas donner la solution. Le joueur placé dans le rayon renvoie un faisceau 35 % plus fort ; une menace qui le traverse brûle, sauf le Pharaon avant la convergence.
+
 Vigilance, synchronisation, confiance et corruption sont des états distincts. L’interface et les dialogues doivent expliquer ce qu’un choix modifie. Les codes ne doivent pas être confondus : **Soleil—Silence—Soleil** concerne la communication ; **Soleil—Souffle—Silence** une énigme de pierres. [S2]
 
 ## 5. Menaces et contre-jeu

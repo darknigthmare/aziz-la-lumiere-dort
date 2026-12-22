@@ -400,12 +400,15 @@
       const unstable = !still && projector.link < 28 && Math.floor(elapsed * 9) % 5 === 0 ? .25 : 1;
       const phase = this.frame % 16 + 1, halton = base => { let f = 1, r = 0, i = phase; while (i) { f /= base; r += f * (i % base); i = Math.floor(i / base); } return r - .5; };
       const jitter = [halton(2), halton(3)];
-      const occluders = state.sprites.filter(sprite => !['exit', 'door', 'lotus'].includes(sprite.type) && !(sprite.fade > .5) && sprite.distance < 8).sort((a, b) => a.distance - b.distance).slice(0, 7);
+      const occluders = state.sprites.filter(sprite => !['exit', 'door', 'lotus', 'relay'].includes(sprite.type) && !(sprite.fade > .5) && sprite.distance < 8).sort((a, b) => a.distance - b.distance).slice(0, 7);
       const columns = this.columns.map(item => ({ ...item, distance: Math.hypot(item.x - player.x, item.y - player.y), dimensions: { width: .74, height: 1.2 } }))
         .filter(item => item.distance < 6).sort((a, b) => a.distance - b.distance).slice(0, 10 - occluders.length);
       occluders.push(...columns);
       occluders.sort((a, b) => a.distance - b.distance);
       const pack = (items, map) => { const array = new Float32Array(items); return map(array), array; };
+      // Les dix segments du rayon les plus proches suffisent : au-delà, murs et brume les cachent.
+      const power = projector.link / 100 * Math.min(1.8, projector.power / 1.1) * unstable;
+      const rays = state.beam.slice(0, 10);
       const glows = state.sprites.filter(sprite => sprite.glow).sort((a, b) => a.distance - b.distance).slice(0, 8);
       this.shared = {
         ...sky, uMoonDir: moonDir, uSunDir: sunDir, uMoonColor: moonColor, uBolt: [still ? 0 : lightning.intensity, lightning.azimuth, lightning.id % 97, 0],
@@ -420,7 +423,8 @@
         uGlow: pack(32, a => glows.forEach((s, i) => a.set([s.x, s.y, s.dimensions.height * .62, 5], i * 4))),
         uGlowColor: pack(24, a => glows.forEach((s, i) => a.set(linear(s.color).map(value => value * s.glow), i * 3))),
         uMatA: material.a, uMatB: material.b, uWet: weather.wetness, uRain: weather.rain, uSand: weather.dust, uDetail: tier.detail, uContrast: options.highContrast ? 3.2 : 1,
-        uWindDir: wind, uWind: weather.wind, uFrame: this.frame % 1024, uDark: state.dark ? 1 : 0
+        uWindDir: wind, uWind: weather.wind, uFrame: this.frame % 1024, uDark: state.dark ? 1 : 0,
+        uRayN: rays.length, uRayA: pack(40, a => rays.forEach(({ from }, i) => a.set([from.x, from.y, from.z, power], i * 4))), uRayB: pack(40, a => rays.forEach(({ to }, i) => a.set([to.x, to.y, to.z, 0], i * 4)))
       };
 
       // 1. Éclairage indirect. Le cache converge avant la première image d'une zone.

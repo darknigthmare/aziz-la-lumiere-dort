@@ -22,6 +22,7 @@ Production : [aziz-la-lumiere-dort.vercel.app](https://aziz-la-lumiere-dort.verc
 - Rendu Canvas 2,5D d’origine conservé en repli automatique, cartes entièrement connectées, collisions, occlusion lumineuse et silhouettes propres aux menaces.
 - Six plans dessinés à la main : salles à colonnes, bassins, boucles d’évitement et indices placés avant les énigmes.
 - Aziz visible à la surface : il pique du nez, le faisceau vacille, puis le noir complet met le temple en marche. L’appeler rallume la lumière en sursaut.
+- Le rayon d’Aziz traverse réellement chaque temple : de la voûte à un relais de cuivre, d’un mécanisme au suivant, puis jusqu’à la porte. Il désigne le prochain mécanisme, brûle les menaces qui le croisent et s’éteint quand Aziz dort.
 - Trois modes de projecteur — Balayage, Focalisé et Rempart — avec lien, stabilité, synchronisation et corruption d’Aziz.
 - Six IA distinctes : immobilité sous faisceau, drain de lampe, chasse au bruit, angles morts, faux appels et boss conditionnel.
 - Énigmes dédiées par chapitre : canalisation, alignement, séquences, reconnaissance de souvenirs et ordre rituel.

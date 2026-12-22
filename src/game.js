@@ -1078,6 +1078,15 @@
       this.wade = this.inWater(this.player.x, this.player.y) ? 1 : 0;
       this.roof = Atmosphere?.createRoof(this.level) || null;
       this.lastThunder = -1;
+      // Le rayon d'Aziz entre par la première brèche et progresse de mécanisme en mécanisme jusqu'à la sortie.
+      const shaft = this.roof?.holes[0] || this.level.start;
+      this.beam = { ...Mechanics.planBeam(this.level, { x: Math.floor(shaft.x) + .5, y: Math.floor(shaft.y) + .5 }), front: Infinity, segments: [], target: null };
+      const corners = new Map();
+      for (const leg of this.beam.legs) leg.slice(1, -1).forEach((point, index) => {
+        const before = leg[index], after = leg[index + 2];
+        corners.set(`${point.x}:${point.y}`, { ...point, type: 'relay', facing: Math.atan2(Math.sign(before.y - point.y) + Math.sign(after.y - point.y), Math.sign(before.x - point.x) + Math.sign(after.x - point.x)) });
+      });
+      (this.level.decor ||= []).push(...corners.values());
       this.campaignElapsed = state?.campaignElapsed || 0;
       this.director = { pressure: .08 + index * .025, grace: 10, surge: 0, nextEvent: this.elapsed + 18 };
       this.ritual = null;
@@ -1099,6 +1108,7 @@
       this.storage.saveProfile(this.profile);
       if (this.gpu?.failed) this.createRenderer();
       this.resize(true);
+      this.updateBeam(0);
       this.updateHud();
       this.checkpoint = this.snapshot();
       this.save(true);
@@ -1358,6 +1368,7 @@
         this.aziz.sync = clamp(this.aziz.sync - dt * .7, 0, 100);
       } else if (projector.link < 22) this.aziz.corruption = clamp(this.aziz.corruption + dt * .08, 0, 100);
 
+      this.updateBeam(dt);
       this.updateEnemies(dt, difficulty);
       if (this.mode !== 'playing') return;
       this.updateDirector(dt, difficulty);
@@ -1506,6 +1517,10 @@
         this.save(true);
         return;
       }
+      if (this.beam?.target && this.beam.target !== object.id) {
+        this.say('Le rayon d’Aziz n’arrive pas encore jusqu’ici. Suivez-le et prolongez-le.', 2.8);
+        return;
+      }
       if (!access.ok) {
         const mode = access.rule.mode === 'focus' ? 'Focalisé' : 'Balayage';
         this.say(`Lien insuffisant: demandez à Aziz le mode ${mode} (${actionLabel(this.profile, this.input.lastDevice, 'signal')}).`, 3);
@@ -1526,7 +1541,7 @@
         object.attempts = (object.attempts || 0) + 1;
         if (object.orientation === object.targetOrientation) this.completeObjective(object, `${object.label} aligné sur ${ORIENTATIONS[object.orientation]}`);
         else {
-          this.say(`${object.label}: ${ORIENTATIONS[object.orientation]}. Le cuivre reste froid.`, 2);
+          this.say(`${object.label}: ${ORIENTATIONS[object.orientation]}. Le rayon se perd contre un mur.`, 2);
           this.save(true);
         }
         return;
@@ -1564,8 +1579,9 @@
       this.director.grace = Math.max(this.director.grace, 4.5);
       this.director.surge = Math.max(0, this.director.surge - .18);
       this.say(`${message} · ${this.objectiveCount}/${this.level.target}`, 2.4);
+      if (this.beam) this.audio.tone(392 + this.objectiveCount * 49, .9, 'sine', .12);
       if (this.objectiveComplete) {
-        this.say(this.level.finale ? 'Les quatre contre-jours convergent. Le Pharaon peut être banni.' : 'Le passage final répond à la lumière.', 4, true);
+        this.say(this.level.finale ? 'Les quatre contre-jours convergent. Le Pharaon peut être banni.' : 'Le rayon atteint la porte. Le passage est ouvert.', 4, true);
         this.checkpoint = this.snapshot();
       }
       this.save(true);
@@ -1645,6 +1661,55 @@
         this.say('Vous gardez le silence. La fausse voix s’éteint sans réponse.', 3, true);
       }
       this.challenge = null;
+    }
+
+    // Segments éclairés du rayon. Il court depuis la voûte : après un réveil, il retraverse tout le temple.
+    updateBeam(dt) {
+      const beam = this.beam;
+      if (!beam) return;
+      const chain = beam.chain.map(id => this.level.objects.find(object => object.id === id));
+      const done = chain.findIndex(object => !object.done), stage = done < 0 ? chain.length : done;
+      // Les suites sonores et rituelles ne se laissent pas deviner : leur rayon s'arrête au dernier mécanisme juste.
+      const hidden = this.level.mechanic === 'sequence' && stage < chain.length;
+      beam.target = hidden ? null : chain[stage]?.id || 'exit';
+      const nodes = [], legs = beam.legs.slice(0, stage + (hidden ? 0 : 1));
+      legs.forEach((leg, index) => {
+        nodes.push(...(index ? leg.slice(1) : leg).map(point => ({ ...point, z: .8 })));
+        const object = chain[index];
+        if (object) nodes.push({ x: object.x, y: object.y, z: Visuals.propMetrics(object.type).height * .72 }, { x: object.x, y: object.y, z: .8 });
+      });
+      if (hidden && !stage) nodes.push({ ...beam.legs[0][0], z: .8 });
+      if (nodes.length) nodes.unshift({ x: nodes[0].x, y: nodes[0].y, z: 1.55 });
+      const mirror = this.level.mechanic === 'align' && chain[stage];
+      if (mirror) {
+        // Mal orienté, le miroir renvoie bien le rayon, mais dans un mur.
+        const [dx, dy] = Mechanics.HEADINGS[mirror.orientation || 0];
+        let reach = 0;
+        while (reach < 24 && !this.wall(mirror.x + dx * (reach + .1), mirror.y + dy * (reach + .1))) reach += .1;
+        nodes.push({ x: mirror.x + dx * reach, y: mirror.y + dy * reach, z: .8 });
+      }
+      const online = projectorState(this.aziz).online;
+      let total = 0;
+      const segments = nodes.slice(1).map((to, index) => {
+        const from = nodes[index], length = Math.hypot(to.x - from.x, to.y - from.y, to.z - from.z), begin = total;
+        total += length;
+        return { from, to, length, begin };
+      });
+      beam.front = !online ? 0 : this.profile.options?.reduceMotion || beam.front === Infinity && !dt ? total : Math.min(total, beam.front + dt * 18);
+      beam.segments = segments.filter(segment => segment.length > .01 && segment.begin < beam.front).map(({ from, to, length, begin }) => {
+        const part = Math.min(1, (beam.front - begin) / length);
+        return { from, to: { x: from.x + (to.x - from.x) * part, y: from.y + (to.y - from.y) * part, z: from.z + (to.z - from.z) * part } };
+      });
+      this.aziz.inRay = this.inRay(this.player.x, this.player.y, .6);
+    }
+
+    beamByDistance() {
+      const gap = ({ from, to }) => Mechanics.segmentDistance(this.player.x, this.player.y, from, to);
+      return [...(this.beam?.segments || [])].sort((a, b) => gap(a) - gap(b));
+    }
+
+    inRay(x, y, radius) {
+      return Boolean(this.beam?.segments.some(({ from, to }) => Mechanics.segmentDistance(x, y, from, to) < radius));
     }
 
     // Veille → assoupissement (le faisceau vacille) → sommeil (noir complet) → sursaut.
@@ -1903,6 +1968,12 @@
         const angle = Math.abs(angleDelta(this.player.a, Math.atan2(enemy.y - this.player.y, enemy.x - this.player.x)));
         const watched = lineOfSight && angle < .42;
         const light = this.lightAt(enemy.x, enemy.y);
+        // Traverser le rayon brûle et retient, où que regarde le joueur.
+        if (this.beam && this.inRay(enemy.x, enemy.y, .5)) {
+          const beam = projectorState(this.aziz);
+          light.projector = Math.max(light.projector, .95 * beam.link / 100 * finite(this.aziz.dim, 1));
+          light.total = Math.max(light.total, light.projector);
+        }
         const noiseHeard = this.noiseEvent && Math.hypot(enemy.x - this.noiseEvent.x, enemy.y - this.noiseEvent.y) <=
           this.noiseEvent.radius * (definition.hearing / 7);
         enemy.stun = Math.max(0, (enemy.stun || 0) - dt);
@@ -2213,7 +2284,7 @@
       $('#trust-value').textContent = Math.round(this.aziz.trust);
       $('#corruption-value').textContent = Math.round(this.aziz.corruption);
       $('#archive-count').textContent = `${this.profile.archives.length}/18`;
-      $('#projector-mode').textContent = projector.label;
+      $('#projector-mode').textContent = projector.label + (this.aziz.inRay && projector.online ? ' · RAYON CAPTÉ' : '');
       document.body.classList.toggle('link-critical', projector.link < 24);
       this.updateAzizView(projector);
       const object = this.nearestObject();
@@ -2223,7 +2294,8 @@
         this.hasLineOfSight(this.player.x, this.player.y, this.level.exit.x, this.level.exit.y);
       const prompt = $('#prompt');
       if (object) {
-        prompt.textContent = `[ ${actionLabel(this.profile, this.input.lastDevice, 'interact')} ] ${object.label}`;
+        const unlit = object.type === this.level.kind && !object.done && this.beam?.target && this.beam.target !== object.id;
+        prompt.textContent = `[ ${actionLabel(this.profile, this.input.lastDevice, 'interact')} ] ${object.label}${unlit ? ' · HORS DU RAYON' : ''}`;
         prompt.classList.add('visible');
       } else if (exitVisible) {
         const pharaoh = this.level.enemies.find(enemy => enemy.type === 'pharaoh' && enemy.alive);
@@ -2279,7 +2351,7 @@
       }
       tutorial.classList.add('visible');
       if (this.stats.signals === 0) tutorial.innerHTML = `<b>1 · LIER LE PROJECTEUR</b><span>${actionLabel(this.profile, this.input.lastDevice, 'signal')} : transmettez le code à Aziz et choisissez Focalisé.</span>`;
-      else if (this.objectiveCount === 0) tutorial.innerHTML = `<b>2 · CHARGER UN SCEAU</b><span>Approchez un sceau, visez-le puis ${actionLabel(this.profile, this.input.lastDevice, 'interact')}. Restez dans le faisceau.</span>`;
+      else if (this.objectiveCount === 0) tutorial.innerHTML = `<b>2 · CHARGER UN SCEAU</b><span>Suivez le rayon d’Aziz jusqu’au sceau, visez-le puis ${actionLabel(this.profile, this.input.lastDevice, 'interact')}. Restez dans le faisceau.</span>`;
       else if (this.player.battery > 70) tutorial.innerHTML = `<b>3 · GÉRER LA NUIT</b><span>${actionLabel(this.profile, this.input.lastDevice, 'lamp')} coupe la lampe. ${actionLabel(this.profile, this.input.lastDevice, 'call')} réveille Aziz quand le faisceau vacille ; le bruit attire le Chacal.</span>`;
       else {
         this.profile.onboardingComplete = true;
@@ -2435,7 +2507,7 @@
         const side = sprite.dimensions.width * .6 / Math.max(.1, sprite.distance);
         const dx = sprite.x - this.player.x, dy = sprite.y - this.player.y;
         // Un décor occupe sa case : on vise sa face visible, pas son centre.
-        const near = sprite.decor && !['lotus', 'papyrus'].includes(sprite.type) ? Math.max(0, 1 - .74 / Math.max(.75, sprite.distance)) : 1;
+        const near = sprite.decor && !['lotus', 'papyrus', 'relay'].includes(sprite.type) ? Math.max(0, 1 - .74 / Math.max(.75, sprite.distance)) : 1;
         sprite.hidden = ![0, -side, side].some(offset => this.hasLineOfSight(this.player.x, this.player.y, this.player.x + (dx - dy * offset) * near, this.player.y + (dy + dx * offset) * near));
         sprite.glow = sprite.enemy || sprite.decor ? 0 : sprite.type === 'exit' ? (sprite.open ? 1.3 : .12) : sprite.done ? .22 :
           sprite.type === this.level.kind ? (sprite.active ? 1.4 : .5) : .12;
@@ -2445,7 +2517,7 @@
         player: { ...this.player, a: this.player.a + shake / camera.focal },
         elapsed: this.elapsed, flashTime: this.flashTime, objectiveComplete: this.objectiveComplete,
         signalActive: this.signalCooldown > 0, veil: this.challenge?.type === 'veil',
-        weather: Atmosphere.weatherAt(this.chapterIndex, this.elapsed), lightning: Atmosphere.lightningAt(this.chapterIndex, this.elapsed), dark: this.aziz.asleep === true,
+        weather: Atmosphere.weatherAt(this.chapterIndex, this.elapsed), lightning: Atmosphere.lightningAt(this.chapterIndex, this.elapsed), dark: this.aziz.asleep === true, beam: this.beamByDistance(),
         celestial: Atmosphere.celestial(this.chapterIndex)
       });
       if (!image) return false;
@@ -2481,6 +2553,34 @@
         context.fillStyle = `rgba(52,108,104,${(.34 + shimmer).toFixed(3)})`;
         context.fill();
       }));
+    }
+
+    // Repli Canvas : le rayon est découpé en petits traits, chacun masqué par le mur qui le précède.
+    drawCanvasBeam(context, camera, projector) {
+      const cos = Math.cos(this.player.a), sin = Math.sin(this.player.a), { width, focal, horizon, eyeHeight } = camera;
+      const project = point => {
+        const dx = point.x - this.player.x, dy = point.y - this.player.y, depth = dx * cos + dy * sin;
+        if (depth < .15) return null;
+        const x = width / 2 + (dy * cos - dx * sin) / depth * focal;
+        const wall = this.depth[Math.floor(x / width * this.depth.length)];
+        return wall === undefined || wall + .06 < depth ? null : { x, y: horizon + (eyeHeight - point.z) / depth * focal, depth };
+      };
+      context.save();
+      context.globalCompositeOperation = 'lighter';
+      context.strokeStyle = '#ffce82';
+      for (const { from, to } of this.beam?.segments || []) {
+        const pieces = Math.max(1, Math.ceil(Math.hypot(to.x - from.x, to.y - from.y) / .25));
+        for (let index = 0, last = null; index <= pieces; index++) {
+          const at = index / pieces, next = project({ x: from.x + (to.x - from.x) * at, y: from.y + (to.y - from.y) * at, z: from.z + (to.z - from.z) * at });
+          if (last && next) for (const [size, alpha] of [[.12, .16], [.03, .6]]) {
+            context.globalAlpha = alpha * clamp(projector.link / 100 * finite(this.aziz.dim, 1), 0, 1) * clamp(1.2 - next.depth / 16, .1, 1);
+            context.lineWidth = Math.min(40, size * focal / next.depth);
+            context.beginPath(); context.moveTo(last.x, last.y); context.lineTo(next.x, next.y); context.stroke();
+          }
+          last = next;
+        }
+      }
+      context.restore();
     }
 
     drawCanvasWorld(context, camera, projector, options) {
@@ -2535,6 +2635,7 @@
         }
       }
 
+      this.drawCanvasBeam(context, camera, projector);
       const sprites = this.visibleSprites(camera);
       for (const sprite of sprites) {
         const padding = Math.max(8, sprite.scale * .02);

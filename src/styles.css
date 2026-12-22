@@ -219,6 +219,7 @@ body.large-text{font-size:inherit}
 @media (pointer:coarse),(max-width:740px){
   #aziz-view{left:auto;right:max(.5rem,env(safe-area-inset-right));top:7.2rem;bottom:auto;width:108px}
   #aziz-view span{padding:.2rem .3rem;font-size:.5rem}
+  .chapter-intro #aziz-view{opacity:0}
 }
 @media (max-height:620px){#aziz-view{width:112px}}
 @media (max-height:480px) and (orientation:landscape){#aziz-view{left:max(.5rem,env(safe-area-inset-left));right:auto;top:6.4rem;width:92px}}

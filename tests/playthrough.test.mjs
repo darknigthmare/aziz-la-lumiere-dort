@@ -40,7 +40,8 @@ function play(difficulty, { limit = 5400 } = {}) {
     if (!goal || goal.done || planned !== game.chapterIndex + game.objectiveCount || tick % 6 === 0 && !fleeing) {
     planned = game.chapterIndex + game.objectiveCount;
     if (!game.objectiveComplete && level.sequence?.length) goal = level.objects.find(object => object.type === level.kind && object.sequenceSlot === level.sequence[game.objectiveCount]);
-    else if (!game.objectiveComplete) goal = nearest(routed(left(level.kind)));
+    // Comme une personne : suivre le rayon jusqu'au mécanisme qu'il touche.
+    else if (!game.objectiveComplete) goal = level.objects.find(object => object.id === game.beam.target);
     if (player.battery < 45 && left('oil').length) goal = nearest(routed(left('oil')));
     if (game.objectiveComplete) goal = nearest(routed(left('archive'))) || level.exit;
     }

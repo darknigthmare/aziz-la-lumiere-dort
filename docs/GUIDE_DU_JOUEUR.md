@@ -20,6 +20,8 @@ Aziz contrôle le projecteur principal depuis la surface. Sa lumière suit votre
 
 **Aziz pique du nez, de plus en plus souvent à mesure que sa vigilance baisse.** Sa vignette le montre, la manivelle ralentit, le faisceau vacille : il reste environ trois secondes pour l’appeler avec `F`. Le rattraper à temps renforce sa confiance. Trop tard, le projecteur s’éteint, une berceuse monte et toutes les menaces proches se mettent en marche. L’appeler rallume alors la lumière en sursaut et fige un instant celles que vous voyez. Sans appel, il finit par se réveiller seul, mais la corruption a progressé et la confiance baisse. Endormi, il ne reçoit aucun signal : seuls votre voix ou une cloche l’atteignent.
 
+**Suivez le rayon.** Il entre par la voûte, rebondit sur les relais de cuivre et s’arrête sur le mécanisme à activer ; les autres affichent « HORS DU RAYON ». Une fois le mécanisme accompli, il repart vers le suivant, puis vers la porte. Tenez-vous dedans pour renforcer votre faisceau, ou attirez-y les menaces : il les brûle. Quand Aziz s’endort, tout le rayon s’éteint, puis retraverse le temple à son réveil. Dans les salles à séquence (voix, palais), il s’arrête au dernier élément juste : l’ordre reste à trouver.
+
 Un appel avec `F` le réveille, mais le bruit porte loin et l’appel demande ensuite quelques secondes de récupération. Les cloches solaires sont à usage unique.
 
 La confiance monte quand les signaux restent cohérents et quand vous rattrapez Aziz avant qu’il ne s’endorme. La corruption progresse si Aziz dort. Les quatre fins dépendent de ces valeurs au moment d’atteindre le trône.
