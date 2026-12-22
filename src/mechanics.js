@@ -137,6 +137,17 @@
     ];
   }
 
+  // Une seule définition de la lumière : les deux rendus dessinent exactement ce qui brûle et révèle.
+  const LAMP = Object.freeze({ cone: .31, range: 5.8 });
+  function spotlight(angle, distance, { cone, range }) {
+    return angle < cone && distance < range ? clamp(1 - distance / (range + .4), 0, 1) : 0;
+  }
+
+  // Lien faible : le projecteur se coupe par à-coups. Sans flashs, la perte moyenne remplace les coupures.
+  function steadiness(link, elapsed, still = false) {
+    return link >= 28 ? 1 : still ? .8 : Math.floor(elapsed * 9) % 5 === 0 ? 0 : 1;
+  }
+
   // Recherche cardinale bornée : les centres de cases évitent les diagonales
   // coupant les coins. Le moteur conserve la route entre deux perceptions.
   function findGridRoute(grid, from, to, maxVisited = 768) {
@@ -217,8 +228,69 @@
     const steps = level.objects.filter(object => object.type === level.kind);
     const chain = level.sequence ? level.sequence.map(slot => steps.find(object => object.sequenceSlot === slot)) : steps;
     const stops = [source, ...chain, level.exit];
+    const relays = {};
     const legs = stops.slice(1).map((stop, index) => traceBeam(level, stops[index], stop, index && level.mechanic === 'align' ? chain[index - 1].targetOrientation : -1));
-    return { chain: chain.map(object => object.id), legs };
+    // Un relais de cuivre a deux faces : la lumière prise par l'une repart par l'autre.
+    const side = (a, b) => HEADINGS.findIndex(([dx, dy]) => dx === Math.sign(b.x - a.x) && dy === Math.sign(b.y - a.y));
+    for (const leg of legs) for (let index = 1; index < leg.length - 1; index++) relays[Math.floor(leg[index].y) * level.w + Math.floor(leg[index].x)] = [side(leg[index], leg[index - 1]), side(leg[index], leg[index + 1])];
+    return { chain: chain.map(object => object.id), legs, relays };
+  }
+
+  // Rayon dévié : il file droit, tourne aux relais, repart des autres miroirs et meurt sur un mur ou une herse fermée.
+  function strayBeam(level, relays, object, heading) {
+    const mirrors = level.objects.filter(item => item !== object && item.type === object.type);
+    let x = Math.floor(object.x), y = Math.floor(object.y), turn = heading;
+    const points = [], seen = new Set();
+    for (;;) {
+      const [dx, dy] = HEADINGS[turn], cell = level.grid[y + dy]?.[x + dx];
+      if (cell !== 0 || seen.has((y * level.w + x) * 4 + turn)) {
+        points.push({ x: x + .5 + dx * .47, y: y + .5 + dy * .47 });
+        return { points, turn, gate: cell === 4 };
+      }
+      seen.add((y * level.w + x) * 4 + turn);
+      x += dx; y += dy;
+      const mirror = mirrors.find(item => Math.floor(item.x) === x && Math.floor(item.y) === y), sides = relays[y * level.w + x], face = sides ? sides.indexOf((turn + 2) % 4) : -1;
+      const next = mirror ? mirror.orientation : face < 0 ? turn : sides[1 - face];
+      if (next !== turn) { points.push({ x: x + .5, y: y + .5 }); turn = next; }
+    }
+  }
+
+  // Le Puits des voix : un conduit de cuivre par pierre, de la margelle jusqu'à elle.
+  function planConduits(level) {
+    const well = level.decor.find(item => item.type === 'well');
+    return !well ? [] : level.objects.filter(item => item.type === level.kind).map((stone, slot) => ({ id: stone.id, slot, points: traceBeam(level, well, stone, [1, 3, 2][slot]) }));
+  }
+
+  const COUNTS = ['zéro', 'une', 'deux', 'trois', 'quatre', 'cinq', 'six', 'sept', 'huit', 'neuf', 'dix'];
+  const times = count => `${COUNTS[count] || count} fois`;
+  const capital = text => text[0].toUpperCase() + text.slice(1);
+
+  // L'épilogue ne raconte que ce qui a été joué ; il lit la fin choisie par endingKey et ne la change jamais.
+  function epilogue(key, closing, aziz = {}, campaign = {}, events = {}, archives = 0) {
+    const count = name => Math.max(0, Math.floor(finite(campaign[name], 0)));
+    const errors = count('puzzleErrors'), wakes = count('revives'), deaths = count('deaths');
+    const responses = events.responses || [], veils = responses.filter(id => id.startsWith('veil:')).length;
+    const memories = ['le jasmin', 'le cerf-volant', 'la berceuse', 'la lampe'].filter((name, index) => responses.some(id => id.startsWith('memory:') && id.endsWith(`-${index + 1}`)));
+    const failed = endingReport(aziz, campaign).find(item => !item.ok)?.label;
+    const cause = {
+      confiance: 'Mais Aziz ne reconnaît plus tout à fait votre code.',
+      corruption: 'Mais quelque chose tourne la manivelle avec Aziz.',
+      'réponses justes': 'Mais trop de voix sont restées sans réponse.',
+      'erreurs d’énigme': 'Mais trop de salles se sont réveillées sur votre passage.'
+    }[failed];
+    return [
+      [
+        !errors ? 'Pas un miroir forcé, pas une pierre touchée avant son heure : le temple ne vous a pas entendu venir.' : `${capital(times(errors))}, vous avez forcé le cuivre ou brisé le rythme, et le temple a compté.`,
+        memories.length ? `Dans la chambre des dormeurs, vous avez rendu à Aziz ${memories.length > 1 ? `${memories.slice(0, -1).join(', ')} et ${memories.at(-1)}` : memories[0]}.` : '',
+        veils ? `${capital(times(veils))}, une voix a pris la sienne ; vous avez répondu par le signal, jamais par son nom.` : 'Votre signal n’a démasqué aucune fausse voix.'
+      ],
+      [
+        !wakes ? 'Vous n’avez jamais eu à le tirer du sommeil.' : `${capital(times(wakes))}, un appel ou une cloche l’a rendu à la manivelle.`,
+        !deaths ? 'Le noir ne vous a pas pris.' : `${capital(times(deaths))}, le noir vous a pris, et le rayon vous a rendu au dernier seuil éclairé.`,
+        archives ? `Votre carnet garde ${archives > 1 ? `${archives} archives` : 'une archive'} de ceux qui n’avaient personne là-haut.` : 'Votre carnet ne garde aucune archive de ceux qui vous ont précédé.'
+      ],
+      ['Quatre contre-jours se sont croisés sur le souverain sans ombre, et il s’est ouvert.', key === 'true_dawn' ? '' : cause || '', closing]
+    ].map(part => part.filter(Boolean).join(' ')).join('\n');
   }
 
   function segmentDistance(x, y, a, b) {
@@ -253,6 +325,12 @@
     endingReport,
     HEADINGS,
     planBeam,
+    strayBeam,
+    planConduits,
+    epilogue,
+    LAMP,
+    spotlight,
+    steadiness,
     segmentDistance,
     angleDelta,
     formatDuration

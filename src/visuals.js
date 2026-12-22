@@ -17,7 +17,7 @@
     bell: metric(.38, .48), door: metric(.76, 1.10), inscription: metric(.60, .50),
     exit: metric(.88, 1.16),
     // Décors pleins du rendu WebGL2 ; le repli Canvas les dessine comme des blocs de mur.
-    guardian: metric(.96, 1.12), sarcophagus: metric(.72, 1.14), jars: metric(.84, .66), relay: metric(.34, 1.2), shroud: metric(1, 1.2), papyrus: metric(.66, 1.02), lotus: metric(.62, .20), fallback: metric(.40, .48)
+    guardian: metric(.96, 1.12), sarcophagus: metric(.72, 1.14), jars: metric(.84, .66), relay: metric(.34, 1.2), well: metric(.96, 1.14), emblem: metric(.36, 1.2), eye: metric(.36, .92), conduit: metric(1, .10), shroud: metric(1, 1.2), papyrus: metric(.66, 1.02), lotus: metric(.62, .20), fallback: metric(.40, .48)
   });
   // Les anciennes silhouettes des menaces sont conservées avec un pivot au sol.
   const ENEMIES = Object.freeze({
@@ -93,6 +93,16 @@
     context.fillRect(-width / 2, -height, width, height);
     context.fillStyle = '#9f865b';
     context.fillRect(-width / 2, -height, width, .018);
+  }
+
+  // Les trois signes du Puits : plume du souffle, lèvres closes du silence, disque du soleil.
+  function emblem(context, x, y, size, slot, color) {
+    if (slot === 0) { ellipse(context, x, y - size * .1, size * .32, size * .9, color); line(context, [[x, y - size * .7], [x, y + size]], '#1b1712'); }
+    else if (slot === 1) { line(context, [[x - size * .8, y], [x - size * .3, y + size * .14], [x + size * .3, y + size * .14], [x + size * .8, y]], color); line(context, [[x, y - size * .8], [x, y + size]], color); }
+    else {
+      ellipse(context, x, y, size * .5, size * .5, color);
+      for (let ray = 0; ray < 8; ray++) { const a = ray * Math.PI / 4; line(context, [[x + Math.cos(a) * size * .65, y + Math.sin(a) * size * .65], [x + Math.cos(a) * size, y + Math.sin(a) * size]], color); }
+    }
   }
 
   function drawProp(context, sprite, pixelsPerUnit) {
@@ -193,6 +203,18 @@
       context.rotate((sprite.orientation || 0) * Math.PI / 2);
       path(context, [[0, -ry * .70], [.038, .035], [0, .012], [-.038, .035]], accent, dark);
       context.restore();
+    } else if (kind === 'eye') {
+      // Œil gravé : la pupille regarde la bonne direction, l'or ne s'allume que sous le rayon.
+      const lit = sprite.active ? '#fff0b0' : stone, [gx, gy] = [[0, 0], [-.07, 0], [0, -.035], [.07, 0]][sprite.orientation || 0];
+      path(context, [[-.15, -.80], [0, -.87], [.15, -.80], [0, -.74]], dark, lit);
+      ellipse(context, gx, -.80 + gy, .03, .03, lit);
+      line(context, [[-.15, -.89], [0, -.92], [.15, -.89]], lit);
+    } else if (kind === 'conduit') {
+      const wide = .5 * Math.abs(Math.sin((sprite.facing || 0) - (sprite.bearing || 0))) + .04;
+      path(context, [[-wide, -.01], [-wide, -.07], [wide, -.07], [wide, -.01]], brass, sprite.done ? '#91b9a1' : accent);
+    } else if (kind === 'emblem') {
+      line(context, [[0, -1.2], [0, -1.08]], brass);
+      emblem(context, 0, -.95, .13, sprite.orientation, sprite.done ? '#91b9a1' : accent);
     } else if (kind === 'echo') {
       pedestal(context, .58);
       for (let pipe = -1; pipe <= 1; pipe++) {
@@ -413,7 +435,7 @@
   }
 
   // Relevé du journal : seulement les cases vues ou touchées par le rayon.
-  function drawSurvey(context, width, height, { level, seen, segments, player, objects, target }) {
+  function drawSurvey(context, width, height, { level, seen, segments, player, objects, target, conduits = [] }) {
     const size = Math.min(width / level.w, height / level.h);
     context.save();
     context.fillStyle = '#0b0805'; context.fillRect(0, 0, width, height);
@@ -433,6 +455,14 @@
       if (level.grid[y][x] === 4) continue;
       context.fillStyle = level.water?.[y]?.[x] ? '#17363c' : '#241a10';
       context.fillRect(x, y, 1.02, 1.02);
+    }
+    // Conduits du Puits, seulement là où le joueur est passé.
+    for (const { slot, points } of conduits) {
+      context.fillStyle = ['#63c9c4', '#b9a7e0', '#d99b3a'][slot];
+      points.slice(1).forEach((to, index) => {
+        const from = points[index], length = Math.hypot(to.x - from.x, to.y - from.y);
+        for (let at = 0; at <= length; at += .5) { const x = from.x + (to.x - from.x) * at / length, y = from.y + (to.y - from.y) * at / length; if (seen.has(Math.floor(y) * level.w + Math.floor(x))) context.fillRect(x - .11, y - .11, .22, .22); }
+      });
     }
     context.strokeStyle = '#ffd27a'; context.lineWidth = .2; context.lineCap = 'round';
     context.beginPath();

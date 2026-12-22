@@ -18,7 +18,7 @@ function play(difficulty, { limit = 5400 } = {}) {
     down: (...codes) => codes.some(code => held.has(code)),
     take: (...codes) => { const hit = codes.find(code => pressed.has(code)); return hit ? pressed.delete(hit) : false; }
   });
-  let chapter = -1, since = 0, time = 0, stuck = 0, deaths = 0, goal = null, planned = -1, path = [], tick = 0, fleeing = false, blocked = 0;
+  let chapter = -1, since = 0, time = 0, stuck = 0, deaths = 0, goal = null, planned = -1, path = [], tick = 0, fleeing = false, blocked = 0, cornered = 0, dodge = 'KeyA';
   const note = () => ({ chapter: game.level.id, seconds: Math.round(time - since), hits: game.chapterStats.hits, health: Math.round(game.player.health), deaths: game.stats.deaths - deaths });
 
   while (game.mode !== 'ending' && time < limit) {
@@ -71,6 +71,12 @@ function play(difficulty, { limit = 5400 } = {}) {
       // Brûler la menace, reculer si elle colle, magnésium en dernier recours.
       aim = threat;
       if (reach(threat) < 1.6 && Math.abs(wrap(Math.atan2(threat.y - player.y, threat.x - player.x) - player.a)) < .4) held.add('KeyS');
+      // Dos au mur, reculer ne sert plus : on se décale du côté le plus dégagé.
+      if (cornered > 0) {
+        const free = side => { let far = 0; while (far < 4 && !game.wall(player.x + Math.cos(player.a + side) * far, player.y + Math.sin(player.a + side) * far)) far += .2; return far; };
+        if (cornered === 24) dodge = free(Math.PI / 2) > free(-Math.PI / 2) ? 'KeyD' : 'KeyA';
+        held.delete('KeyS'); held.add(dodge); held.add('ShiftLeft');
+      }
       if (reach(threat) < 1.1 && !(threat.stun > 0) && player.flashes > 0) pressed.add('Space');
       if (threat.type === 'pharaoh') want = 'focus';
     } else if (waiting) {
@@ -99,6 +105,7 @@ function play(difficulty, { limit = 5400 } = {}) {
     game.update(DT);
     time += DT; tick++;
     if (chapter !== game.chapterIndex || game.mode === 'ending') report.push(before);
+    cornered = held.has('KeyS') && Math.hypot(game.player.x - at.x, game.player.y - at.y) < .02 ? 24 : cornered - 1;
     stuck = walk && Math.hypot(game.player.x - at.x, game.player.y - at.y) < .001 ? stuck + DT : 0;
     assert.ok(stuck < 6, `bloqué dans ${level.id} vers ${goal.id || 'sortie'} en ${player.x.toFixed(2)},${player.y.toFixed(2)}`);
   }

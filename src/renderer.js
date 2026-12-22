@@ -396,10 +396,10 @@
       const sky = this.updateSky(tier, { uNoise: this.noise, uWindDir: wind, uMoonDir: moonDir, uSunDir: sunDir, uMoonColor: moonColor, uCloudTime: elapsed + level.index * 400,
         uCover: weather.cover, uDensity: weather.density, uDust: weather.dust, uWind: weather.wind });
       const flicker = still ? 1 : 1 + Math.sin(elapsed * 13) * .02 + Math.sin(elapsed * 31.7) * .025 - (player.battery < 18 && Math.sin(elapsed * 23) > .72 ? .35 : 0);
-      const unstable = !still && projector.link < 28 && Math.floor(elapsed * 9) % 5 === 0 ? .25 : 1;
+      const unstable = AZIZ_MECHANICS.steadiness(projector.link, elapsed, still);
       const phase = this.frame % 16 + 1, halton = base => { let f = 1, r = 0, i = phase; while (i) { f /= base; r += f * (i % base); i = Math.floor(i / base); } return r - .5; };
       const jitter = [halton(2), halton(3)];
-      const occluders = state.sprites.filter(sprite => !['exit', 'door', 'lotus', 'relay', 'shroud'].includes(sprite.type) && !(sprite.fade > .5) && sprite.distance < 8).sort((a, b) => a.distance - b.distance).slice(0, 7);
+      const occluders = state.sprites.filter(sprite => !['exit', 'door', 'lotus', 'relay', 'shroud', 'eye', 'emblem', 'conduit'].includes(sprite.type) && !(sprite.fade > .5) && sprite.distance < 8).sort((a, b) => a.distance - b.distance).slice(0, 7);
       const columns = this.columns.map(item => ({ ...item, distance: Math.hypot(item.x - player.x, item.y - player.y), dimensions: { width: .74, height: 1.2 } }))
         .filter(item => item.distance < 6).sort((a, b) => a.distance - b.distance).slice(0, 10 - occluders.length);
       occluders.push(...columns);
@@ -413,7 +413,7 @@
         ...sky, uMoonDir: moonDir, uSunDir: sunDir, uMoonColor: moonColor, uBolt: [still ? 0 : lightning.intensity, lightning.azimuth, lightning.id % 97, 0],
         uDust: weather.dust, uTime: calm ? 0 : elapsed % 3600, uNoise: this.noise, uGlyph: this.glyphs, uMoonT: (1 - weather.cover * .55) * (1 - weather.dust * .55),
         uCam: cam, uFwd: forward, uView: [width, height, camera.focal, camera.horizon], uGrid: [level.w, level.h], uMap: this.map, uRoof: this.roof, uPool: this.pool, uPoolOn: this.poolCells.some(cell => Math.hypot(cell.x - player.x, cell.y - player.y) < 11) ? 1 : 0, uRoofOpen: this.roofOpen, uJitter: jitter,
-        uLamp: [player.lampOn && player.battery > 0 ? flicker * (.72 + .28 * Math.min(1, player.battery / 35)) : 0, 0, 0, 0],
+        uLamp: [player.lampOn && player.battery > 0 ? flicker * (.72 + .28 * Math.min(1, player.battery / 35)) : 0, AZIZ_MECHANICS.LAMP.cone, AZIZ_MECHANICS.LAMP.range, 0],
         uProj: [projector.online ? projector.link / 100 * projector.power * unstable * 1.05 : 0, projector.cone, projector.range, 0], uProjTint: [...linear(projector.tint), 1],
         uAim: [forward[0] / norm, forward[1] / norm, slope / norm],
         uLampPos: [cam[0] - forward[1] * .17 + forward[0] * .05, cam[1] + forward[0] * .17 + forward[1] * .05, .47], uProjPos: [cam[0] - forward[0] * .1, cam[1] - forward[1] * .1, 1.02],
@@ -491,7 +491,7 @@
 
     drawObject(sprite, state, tier, scene, factor) {
       const { camera, player, options } = state, { dimensions } = sprite;
-      const flora = type => type === 'lotus' || type === 'papyrus';
+      const flora = type => type === 'lotus' || type === 'papyrus' || type === 'conduit';
       if (sprite.hidden || flora(sprite.type) && sprite.distance < .34 || sprite.scale * dimensions.height * factor < 2) return false;
       const type = Shaders.family(sprite.type), padX = sprite.scale * (dimensions.width * (flora(sprite.type) ? .5 : .22) + .05), padY = sprite.scale * (flora(sprite.type) ? .45 : dimensions.height * .14 + .05);
       const x = value => value / camera.width * 2 - 1, y = value => 1 - value / camera.height * 2;
@@ -507,7 +507,7 @@
       const steps = Math.round(Math.max(28, Math.min(tier.objectSteps * 1.2, 24 + pixels * .32)));
       this.draw(`object:${type}`, {
         uRect: [x(sprite.left - padX), y(sprite.baseY + padY + sprite.scale * sunk), x(sprite.right + padX), y(sprite.top - padY - sprite.scale * dimensions.height * (pose?.raise && pose.stretch > .5 ? .9 : reach))],
-        uFade: sprite.fade || 0, uObject: [sprite.x, sprite.y, sprite.type === 'lotus' ? -.06 : sprite.type === 'papyrus' ? -.10 : -sunk, 0], uHeight: dimensions.height * (pose?.raise && pose.stretch > .5 ? 1.9 : 1 + reach * .6), uPose: pose ? [pose.raise, pose.lunge, pose.slump, sprite.exposed ? 1 : type === 'pharaoh' && state.objectiveComplete ? -1 : 0] : [0, 0, 0, 0], uHalf: [dimensions.width * .62 + .06 + reach * .5, reach ? .85 : type === 'jackal' ? .46 : type === 'guardian' ? .48 : flora(type) ? dimensions.width * .62 : .30],
+        uFade: sprite.fade || 0, uObject: [sprite.x, sprite.y, sprite.type === 'lotus' ? -.06 : sprite.type === 'papyrus' ? -.10 : -sunk, 0], uHeight: dimensions.height * (pose?.raise && pose.stretch > .5 ? 1.9 : 1 + reach * .6), uPose: pose ? [pose.raise, pose.lunge, pose.slump, sprite.exposed ? 1 : type === 'pharaoh' && state.objectiveComplete ? -1 : 0] : [0, 0, 0, 0], uHalf: [dimensions.width * .62 + .06 + reach * .5, reach ? .85 : type === 'jackal' ? .46 : type === 'guardian' || type === 'well' ? .48 : flora(type) ? dimensions.width * .62 : .30],
         uYaw: Number.isFinite(sprite.facing) ? sprite.facing : radial ? sprite.x * 1.7 : Math.atan2(player.y - sprite.y, player.x - sprite.x), uAccent: linear(sprite.enemy ? '#a8602c' : sprite.color),
         uS0: [type === 'memory' ? sprite.sequenceSlot : sprite.orientation || 0, sprite.revealed ? sprite.targetOrientation || 0 : -1, sprite.done && !['archive', 'oil', 'flash'].includes(sprite.type) ? 1 : 0, sprite.active ? 1 : 0],
         uS1: [sprite.progress || 0, !sprite.done && sprite.attempts > 0 && sprite.orientation !== sprite.targetOrientation ? 1 : 0, sprite.open || (sprite.type === 'door' && (sprite.done || sprite.used)) || ['chase', 'investigate', 'strike'].includes(sprite.state) ? 1 : 0, options.reduceMotion ? 0 : state.elapsed % 3600],

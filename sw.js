@@ -3,8 +3,8 @@
 // BEGIN GENERATED RELEASE
 const RELEASE = {
   "version": "1.2.0",
-  "revision": "r6-064265475fbb",
-  "fingerprint": "064265475fbba8c424f92108259fc4bc5c25fd85230c451526106d5e700c58ea",
+  "revision": "r6-371cb7b41f60",
+  "fingerprint": "371cb7b41f6063382b7be01ea1cef94e3c443ba34a8a7bc40db8ecc4a48c4e22",
   "files": [
     {
       "url": "/assets/aziz-giza-1926-keyart.webp",
@@ -44,35 +44,35 @@ const RELEASE = {
     },
     {
       "url": "/src/data.js",
-      "sha256": "8c7d95f1bfb94cd7ee9d45419ef51f5bef6c388b975a2f663769ce4545ed76e1"
+      "sha256": "9279e723fa4c38f35df55f1b64ca3aedfb8c56ab03ec14231ec480b6dce54f49"
     },
     {
       "url": "/src/game.js",
-      "sha256": "6d5791138beec1dc6acd091b4a2909b129bab6a7374fcac47797432417cb29e4"
+      "sha256": "4c6212ff5b55b94bb2f78752efe293d735d585a41eb9b787a7bb56d628648397"
     },
     {
       "url": "/src/mechanics.js",
-      "sha256": "c9ec5387ee465394ba6bf61077f4299c252d3d5e3e7e189c53ff9f23740d9172"
+      "sha256": "19476ab880d54b45306e7d2070f96e400c5c81d3401fd452b9116dd473b5df85"
     },
     {
       "url": "/src/release.js",
-      "sha256": "15e9bd0211e15e10f80ed90aa7b8f4923c2203a1b67001ed6d428cd121eb1c1a"
+      "sha256": "b4594fc551fa3cbc2405f761744971ab2039be92b90980a0bad84852bdb4008c"
     },
     {
       "url": "/src/renderer.js",
-      "sha256": "29e9343e630ab5177c33568404752ea6a6fdb74155ba1aa37d3e27f5dd2b39e2"
+      "sha256": "dcc991ccb94a0ede8753a3882b631e3e75ab975e38be54f135e8bbd8d6535b88"
     },
     {
       "url": "/src/shaders.js",
-      "sha256": "07c29f0566d5ee95e1b6094ac04b81218a30f6d20d3f96b52ef20cf368bb4e53"
+      "sha256": "5e1c09634a5d0d599704ed518752cf6b17b1e0ac280f410c4148c4d5f89dc627"
     },
     {
       "url": "/src/styles.css",
-      "sha256": "2d4388fcfc446162e056a97538a305f0afcd6ba79ae958f8814b1be5398ce250"
+      "sha256": "4c52ff4555045392872a7d22e8cf6a1efa150920246d72d3aa59f2be5d8a0a66"
     },
     {
       "url": "/src/visuals.js",
-      "sha256": "20cc44335c4fe9aa6a9a1b714e5c428501120a562d31d86644f638578de88dca"
+      "sha256": "33707c586b21bbf438305462cf7c439f91f7e9cd37dc9f2ed62a61e1e925fa82"
     }
   ]
 };

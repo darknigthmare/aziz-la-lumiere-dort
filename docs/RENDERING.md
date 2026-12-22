@@ -71,6 +71,14 @@ sont des surfaces planes ; colonnes et décors y sont des blocs de mur.
 
 `Visuals.enemyPose` tire l’élan, la frappe et l’affaissement des minuteries du jeu ; WebGL2 les applique au volume (`uPose`), Canvas à la silhouette. Tout se fige donc en pause. Les yeux s’embrasent pendant l’élan ; les fissures du Pharaon signalent son ombre ouverte. Le modèle `memory` choisit l’un des quatre souvenirs par `uS0.x`.
 
+## Lumière dessinée, lumière efficace
+
+`Mechanics.LAMP`, `PROJECTOR_MODES`, `spotlight` et `steadiness` sont l’unique source de portée, d’ouverture et d’instabilité. `lightAt` (dégâts, révélation), les uniformes `uLamp`/`uProj` et les murs Canvas les lisent tous. Dans `spot()`, le cœur s’éteint exactement au bord de la zone efficace, en angle comme en distance ; au-delà, un halo huit fois plus faible adoucit le bord sans rien brûler. Sous 28 % de lien, le faisceau se coupe à l’écran et dans les effets en même temps ; avec « Réduire les flashs », les deux baissent à 80 % sans clignoter.
+
+## Miroirs et Puits
+
+`strayBeam` calcule le reflet d’un miroir mal tourné (relais, autres miroirs, murs, herses). Quatre modèles s’ajoutent : `eye`, `well`, `emblem`, `conduit`. Le repli Canvas dessine les yeux, enseignes et conduits ; la margelle y est un bloc vert-de-gris.
+
 ## Récit et brèches
 
 Le plafond effondré laisse voir la nuit du 18 novembre 1926. Le Trône reste scellé,

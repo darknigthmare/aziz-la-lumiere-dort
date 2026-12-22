@@ -38,7 +38,7 @@ La tension vient du partage d’attention : observer la menace tout en surveilla
 
 **L’endormissement est le moment central du jeu** : assoupissement annoncé (vignette, manivelle, faisceau), noir complet, menaces en marche, appel, retour brutal de la lumière. Les trois signes sont redondants pour rester lisibles sans son ou sans image du faisceau. Aucun noir n’est définitif tant qu’il reste de la vigilance : Aziz finit par se réveiller, au prix du lien. L’enfant qui se tient derrière lui dans la vignette mesure la corruption.
 
-**Le rayon relie le temple.** Il descend de la première brèche et n’atteint un mécanisme que si le précédent est accompli ; accomplir le dernier l’envoie sur la sortie. Un mécanisme hors du rayon ne répond pas, un miroir mal tourné le perd contre un mur. Les suites sonores et rituelles n’affichent pas leur prochain élément, pour ne pas donner la solution. Le joueur placé dans le rayon renvoie un faisceau 35 % plus fort ; une menace qui le traverse brûle, sauf le Pharaon avant la convergence.
+**Le rayon relie le temple.** Il descend de la première brèche et n’atteint un mécanisme que si le précédent est accompli ; accomplir le dernier l’envoie sur la sortie. Un mécanisme hors du rayon ne répond pas, un miroir mal tourné l’envoie réellement ailleurs : pendant la rotation le rayon balaie la salle et brûle ce qu’il croise, puis il tourne aux relais de cuivre et finit sur un mur, où un œil gravé regarde la bonne direction. Les suites sonores et rituelles n’affichent pas leur prochain élément, pour ne pas donner la solution. Le joueur placé dans le rayon renvoie un faisceau 35 % plus fort ; une menace qui le traverse brûle, sauf le Pharaon avant la convergence.
 
 **Le premier sceau s’apprend par la lumière.** Aziz fait respirer le rayon pour montrer le chemin. Aucune menace ne bouge et Aziz ne fatigue pas avant ce sceau ; il s’assoupit juste après, pour montrer ce que coûte la lumière. Une touche ne s’affiche que si le geste tarde.
 
@@ -64,7 +64,9 @@ Le contrat v1.2.0 comprend **six chapitres, 89 interactifs, six familles de mena
 
 Les familles d’énigmes comprennent sceaux, orientation de miroirs, séquences de pierres, souvenirs, pylônes et convergence finale. La séquence des cinq pylônes **I / III / V / II / IV** relève du guide de solution ; le jeu doit présenter les indices qui permettent de la comprendre, pas demander de lire la bible pour avancer.
 
-Les quatre fins dépendent des états persistants de l’expédition. **Priorité documentaire** : consigner les seuils et conditions exacts dans les règles et les relier aux scènes, pour éviter une conclusion arbitraire ou une condition impossible à satisfaire.
+Les quatre fins dépendent des états persistants de l’expédition. L’épilogue (`Mechanics.epilogue`) assemble ensuite la partie jouée : erreurs, souvenirs rendus, fausses voix démasquées, réveils, morts, archives, puis la condition qui a manqué. Il lit la fin obtenue sans jamais la changer. **Position d’Aziz** : il reste à la surface, à la manivelle, dans les quatre fins.
+
+**Puits des voix.** Une margelle au centre du bassin porte trois bouches de cuivre : disque (un anneau), plume (deux), lèvres closes (trois). Les anneaux donnent l’ordre. Un conduit de couleur mène de chaque bouche à sa pierre, sous une enseigne au même signe ; on entend la pierre quand on longe son conduit. Le rayon, lui, ne révèle toujours pas la suite.
 
 Conditions exactes, évaluées dans cet ordre au seuil du trône, une fois le Pharaon banni :
 

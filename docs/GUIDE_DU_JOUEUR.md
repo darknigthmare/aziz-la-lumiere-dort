@@ -28,7 +28,7 @@ Le **journal** contient un relevé du temple : seulement ce que vous avez vu ou 
 
 Un appel avec `F` le réveille, mais le bruit porte loin et l’appel demande ensuite quelques secondes de récupération. Les cloches solaires sont à usage unique.
 
-La confiance monte quand les signaux restent cohérents et quand vous rattrapez Aziz avant qu’il ne s’endorme. La corruption progresse si Aziz dort. Les quatre fins dépendent de ces valeurs au moment d’atteindre le trône.
+La confiance monte quand les signaux restent cohérents et quand vous rattrapez Aziz avant qu’il ne s’endorme. La corruption progresse si Aziz dort. Les quatre fins dépendent de ces valeurs au moment d’atteindre le trône ; l’épilogue raconte ce que vous avez réellement fait.
 
 ## Survivre
 
@@ -55,8 +55,8 @@ Le succès **Éclipse** demande une campagne commencée au premier chapitre et j
 ## Règles des chapitres
 
 1. Charger deux sceaux en restant dans le faisceau Focalisé.
-2. Révéler d’abord l’orientation de chaque miroir en Balayage, puis la reproduire en mode Focalisé. Une rotation aveugle invalide « Angle parfait ».
-3. Sceller les pierres dans l’ordre **Soleil — Souffle — Silence**. Le code « Soleil — Silence — Soleil » sert à communiquer avec Aziz ; ce n’est pas la séquence des pierres.
+2. Révéler d’abord l’orientation de chaque miroir en Balayage, puis la reproduire en mode Focalisé. Une rotation aveugle invalide « Angle parfait ». L’invite indique où part le rayon et où le prochain geste l’enverra ; mal tourné, il brûle les menaces sur son passage ou allume un œil gravé qui regarde la bonne direction.
+3. Sceller les pierres dans l’ordre **Soleil — Souffle — Silence**. Le code « Soleil — Silence — Soleil » sert à communiquer avec Aziz ; ce n’est pas la séquence des pierres. Au centre, les anneaux de la margelle comptent l’ordre ; suivez chaque conduit de cuivre jusqu’à sa pierre.
 4. Révéler chaque souvenir en Balayage, rester à moins de 1,65 case avec le faisceau dirigé sur lui et appeler Aziz avant sa déformation. Quitter la portée, détourner le regard, masquer la lumière ou changer de mode annule la fenêtre ; rapprochez-vous pour recommencer.
 5. Activer les pylônes dans l’ordre I, III, V, II, IV. Leur circuit suit désormais une boucle composée dans les couloirs du Palais.
 6. Converger les contre-jours, puis attirer le Pharaon dans le rayon ou esquiver son coup : brûlez-le quand le HUD affiche « OMBRE OUVERTE ». S’il lève les bras vers le soleil, tenez-le une seconde en Focalisé.

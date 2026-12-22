@@ -93,7 +93,7 @@ Document produit par `node scripts-network.mjs`. Contient la solution des énigm
 #      ## ~~~·~ ##      · #
 #  O   # ~~~~·~~ #    O · #
 #        ~~~~············ #
-# !      ~~~~·~~      ! · #
+# !      ~~~O·~~      ! · #
 #        ~~·············· #
 #  O   # ~~·~·~~ #    O   #
 #      ## ~·~·~ ##        #

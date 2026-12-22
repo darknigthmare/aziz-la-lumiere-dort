@@ -53,10 +53,10 @@
     alone:'J’ai dormi… Pourquoi ne m’as-tu pas appelé ?'
   };
   const ENDINGS={
-    true_dawn:{title:"L’Aube véritable",text:"Le code silencieux traverse la poussière. Aziz répond avec le rythme convenu. Les miroirs rendent au pharaon son absence et vous remontez ensemble vers un matin pâle."},
-    guardian:{title:'Le Gardien',text:"Vous maintenez le dernier miroir tandis qu’Aziz remonte. Bien plus tard, une lampe s’allume encore sous le sable lorsqu’on prononce votre nom."},
-    false_light:{title:'La Fausse lumière',text:"Vous choisissez le faisceau le plus éclatant. Aziz vous attend dehors, souriant, mais son ombre reste dans le temple."},
-    eternal_sleep:{title:'Le Sommeil éternel',text:"Aziz s’endort avant le dernier signal. Une lumière noire donne au pharaon une silhouette d’enfant. L’expédition ne ressort jamais."}
+    true_dawn:{title:"L’Aube véritable",text:"Vous remontez le long du rayon. Là-haut, Aziz répond au dernier signal dans le rythme convenu, puis lâche enfin la manivelle : le matin est assez clair pour deux."},
+    guardian:{title:'Le Gardien',text:"Aziz tient encore la manivelle, au bord du puits, et vous tenez le dernier miroir pour que son rayon ait où finir. Bien plus tard, une lampe s’allume sous le sable lorsqu’il prononce votre nom."},
+    false_light:{title:'La Fausse lumière',text:"Vous remontez vers une lumière plus vive que la sienne. Aziz vous attend dehors, souriant ; derrière lui la manivelle tourne seule, et son ombre est restée dans le temple."},
+    eternal_sleep:{title:'Le Sommeil éternel',text:"Là-haut, Aziz s’endort avant le dernier signal et la manivelle s’arrête. Une lumière noire rend au Pharaon une silhouette d’enfant. Sans rayon, le chemin du retour n’existe plus."}
   };
   const CHAPTER_SPECS=[
     {id:'noms',title:'I. La Chambre des noms',objective:'Charger les deux sceaux solaires',target:2,kind:'seal',interactives:15,enemies:['ushabti','ushabti','scarabs'],mechanic:'channel',hint:'Suivez le rayon d’Aziz jusqu’au sceau qu’il touche. En mode Focalisé, restez près de lui pendant sa charge.',intro:'Gizeh, novembre 1926. La porte s’est refermée. Au-dessus, Aziz tient encore la manivelle du projecteur.',objectiveLabels:['Sceau du levant','Sceau du couchant'],inscriptions:['Dix-neuf ombres ont franchi le seuil.','Le disque central tourne à rebours.']},
@@ -71,6 +71,7 @@
   /* Plans dessinés à la main, une architecture par chapitre.
    * # mur, O colonne, ~ bassin, G gardien, T sarcophage, J vases · @ départ, X sortie
    * 1-5 objectifs, A-C archives, o huile, f magnésium, b cloche, i inscription, d seuil, v-z menaces
+   * W margelle du Puits des voix, d’où partent trois conduits
    * s herse d’ombre : elle ferme un passage jusqu’à ce que le rayon d’Aziz la traverse.
    * Entrées, sorties, dimensions et identifiants restent ceux des sauvegardes v1.2.0. */
   const PLANS={
@@ -138,7 +139,7 @@
       '#......##.~~~~~.##........#',
       '#..O...#.~~~~~~~.#....O...#',
       '#........~~~~~~~..........#',
-      '#.v......~~~~~~~......w...#',
+      '#.v......~~~W~~~......w...#',
       '#........~~~~~~~..........#',
       '#..O...#.~~~~~~~.#....O...#',
       '#......##.~~~~~.##........#',
@@ -231,7 +232,7 @@
       '###########################'
     ]
   };
-  const DECOR={G:'guardian',T:'sarcophagus',J:'jars'};
+  const DECOR={G:'guardian',T:'sarcophagus',J:'jars',W:'well'};
   const FILLERS=['oil','flash','bell','inscription','door'];
   const FILLER_LABELS={oil:'Bidon d’huile minérale',flash:'Plaque de magnésium',bell:'Cloche solaire',inscription:'Inscription relevée',door:'Seuil de repos'};
   function buildChapter(spec,index){
@@ -240,7 +241,7 @@
     const take=mark=>{const cell=marks.get(mark)?.shift();if(!cell)throw new Error(`Plan ${spec.id} : repère ${mark} manquant.`);return cell;};
     // 0 libre, 1 mur, 2 colonne, 3 décor plein ; l’eau reste praticable.
     const grid=plan.map(row=>[...row].map(mark=>mark==='#'?1:mark==='O'?2:DECOR[mark]?3:0));
-    const water=plan.map(row=>[...row].map(mark=>mark==='~'?1:0));
+    const water=plan.map(row=>[...row].map(mark=>mark==='~'||mark==='W'?1:0));
     const decor=Object.entries(DECOR).flatMap(([mark,type])=>(marks.get(mark)||[]).map(cell=>{
       // Une statue regarde l’espace le plus dégagé.
       const reach=[0,1,2,3].map(side=>{const dx=[1,0,-1,0][side],dy=[0,1,0,-1][side];let n=0;while(n<9&&grid[Math.floor(cell.y)+dy*(n+1)]?.[Math.floor(cell.x)+dx*(n+1)]===0)n++;return n;});
@@ -264,7 +265,7 @@
     // Papyrus dans les angles des bassins, lotus bleus au large. Purement visuels, on les traverse.
     const wet=(x,y)=>water[y]?.[x]===1;
     water.forEach((row,y)=>row.forEach((value,x)=>{
-      if(!value) return;
+      if(!value||grid[y][x]) return;
       const sx=wet(x-1,y)-wet(x+1,y),sy=wet(x,y-1)-wet(x,y+1),roll=(x*73+y*151+index*37)%29;
       if(sx&&sy) decor.push({x:x+.5+sx*.14,y:y+.5+sy*.14,type:'papyrus',facing:roll});
       else if(roll%4===0) decor.push({x:x+.5-(sx?sx*.16:(roll%5-2)*.08),y:y+.5-(sy?sy*.16:(roll%3-1)*.12),type:'lotus',facing:roll});
