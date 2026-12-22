@@ -1,33 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
+import { loadEngine } from './helpers/engine.mjs';
 
 // Tests Node du code de production avec un contexte Canvas espion.
 // Ils vérifient la sélection des sprites, les masques géométriques et le temps
 // de simulation. Ils ne remplacent ni un navigateur ni une validation visuelle.
-const root = new URL('../', import.meta.url);
-const [dataSource, mechanicsSource, visualsSource, gameSource] = await Promise.all(
-  ['src/data.js', 'src/mechanics.js', 'src/visuals.js', 'src/game.js'].map(path => readFile(new URL(path, root), 'utf8'))
-);
-const declarationsStart = gameSource.indexOf("  'use strict';");
-const declarationsEnd = gameSource.indexOf('  class Storage {');
-const classStart = gameSource.indexOf('  class Game {');
-const classEnd = gameSource.indexOf('  const storage = new Storage();', classStart);
-assert.ok(classStart >= 0 && classEnd > classStart, 'La classe Game doit être extraite du code de production.');
-const context = vm.createContext({ structuredClone });
-vm.runInContext('globalThis.window = globalThis;', context);
-vm.runInContext(dataSource, context);
-vm.runInContext(mechanicsSource, context);
-vm.runInContext(visualsSource, context);
-vm.runInContext(`
-  ${gameSource.slice(declarationsStart, declarationsEnd)}
-  ${gameSource.slice(classStart, classEnd)}
-  globalThis.TestGame = Game;
-`, context);
-const Game = context.TestGame;
-const Data = context.AZIZ_DATA;
-const Visuals = context.AZIZ_VISUALS;
+const { Game, Data, Visuals } = loadEngine(vm.createContext({ structuredClone }));
 
 class CanvasRecorder {
   constructor() {

@@ -24,9 +24,9 @@ Aziz contrôle le projecteur principal depuis la surface. Sa lumière suit votre
 
 Le **journal** contient un relevé du temple : seulement ce que vous avez vu ou que le rayon a touché, avec le trait de lumière, les herses et votre position. Les règles des menaces s’y ajoutent à la première rencontre.
 
-**Suivez le rayon.** Il entre par la voûte, rebondit sur les relais de cuivre et s’arrête sur le mécanisme à activer ; les autres affichent « HORS DU RAYON ». Une fois le mécanisme accompli, il repart vers le suivant, puis vers la porte. Tenez-vous dedans pour renforcer votre faisceau, ou attirez-y les menaces : il les brûle. Quand Aziz s’endort, tout le rayon s’éteint, puis retraverse le temple à son réveil. Dans les salles à séquence (voix, palais), il s’arrête au dernier élément juste : l’ordre reste à trouver.
+**Suivez le rayon.** Il entre par la voûte, rebondit sur les relais de cuivre et s’arrête sur le mécanisme à activer ; les autres affichent « HORS DU RAYON ». Une fois le mécanisme accompli, il repart vers le suivant, puis vers la porte. Tenez-vous dedans pour renforcer votre faisceau, ou attirez-y les menaces : il les brûle. Quand Aziz s’endort, tout le rayon s’éteint, puis retraverse le temple à son réveil. Dans les salles à séquence (voix, palais), il s’arrête au dernier élément juste : l’ordre reste à trouver, ou à lire dans les rainures de cuivre.
 
-Un appel avec `F` le réveille, mais le bruit porte loin et l’appel demande ensuite quelques secondes de récupération. Les cloches solaires sont à usage unique.
+Un appel avec `F` le réveille, mais le bruit porte loin et l’appel demande ensuite quelques secondes de récupération. Appeler un Aziz bien éveillé l’agace et coûte de la confiance ; l’appeler quand il vacille en rapporte. Les cloches solaires sont à usage unique.
 
 La confiance monte quand les signaux restent cohérents et quand vous rattrapez Aziz avant qu’il ne s’endorme. La corruption progresse si Aziz dort. Les quatre fins dépendent de ces valeurs au moment d’atteindre le trône ; l’épilogue raconte ce que vous avez réellement fait.
 
@@ -34,7 +34,7 @@ La confiance monte quand les signaux restent cohérents et quand vous rattrapez 
 
 **Les coups s’annoncent.** Une menace se cabre, ses yeux s’embrasent, un son monte : reculez. Elle reste ensuite affaissée un instant, c’est le moment de la brûler ou de passer.
 
-La lampe portative éclaire sans remplacer le projecteur et consomme de l’huile. Le flash au magnésium frappe uniquement les présences proches et visibles. Les ouchebtis s’arrêtent sous la lumière ; les scarabées drainent la lampe et fuient son cône ; le Chacal contourne les murs vers le dernier bruit ou la dernière position connue, puis abandonne une piste expirée ; le Scribe avance lorsqu’on ne le regarde plus ; l’Enfant voilé imite Aziz ; le Pharaon reste invulnérable jusqu’à la convergence finale.
+La lampe portative éclaire sans remplacer le projecteur et consomme de l’huile. Le flash au magnésium frappe uniquement les présences proches et visibles. **Tiré dans le rayon, il court jusqu’au mur** et frappe aussi tout ce que le rayon touche. Il réveille Aziz. Les ouchebtis s’arrêtent sous la lumière ; les scarabées drainent la lampe et fuient son cône ; le Chacal contourne les murs vers le dernier bruit ou la dernière position connue, puis abandonne une piste expirée ; le Scribe avance lorsqu’on ne le regarde plus ; l’Enfant voilé imite Aziz ; le Pharaon reste invulnérable jusqu’à la convergence finale.
 
 Les bassins se traversent à gué, mais l’eau ralentit et rend les pas plus bruyants : le Chacal les entend de plus loin. Aucun objectif, archive ou sortie n’oblige à y entrer. Colonnes et statues bloquent le passage et la vue ; chaque chapitre offre plusieurs itinéraires pour contourner une menace.
 
@@ -55,10 +55,10 @@ Le succès **Éclipse** demande une campagne commencée au premier chapitre et j
 ## Règles des chapitres
 
 1. Charger deux sceaux en restant dans le faisceau Focalisé.
-2. Révéler d’abord l’orientation de chaque miroir en Balayage, puis la reproduire en mode Focalisé. Une rotation aveugle invalide « Angle parfait ». L’invite indique où part le rayon et où le prochain geste l’enverra ; mal tourné, il brûle les menaces sur son passage ou allume un œil gravé qui regarde la bonne direction.
+2. Révéler d’abord l’orientation de chaque miroir en Balayage, puis la reproduire en mode Focalisé. Une rotation aveugle invalide « Angle parfait ». L’invite indique où part le rayon et où le prochain geste l’enverra ; mal tourné, il brûle les menaces sur son passage ou allume un œil gravé qui regarde la bonne direction. Une fois le cuivre révélé, l’invite signale une menace déjà connue « SUR SON CHEMIN » : vous pouvez la brûler avant de remettre le rayon sur sa route.
 3. Sceller les pierres dans l’ordre **Soleil — Souffle — Silence**. Le code « Soleil — Silence — Soleil » sert à communiquer avec Aziz ; ce n’est pas la séquence des pierres. Au centre, les anneaux de la margelle comptent l’ordre ; suivez chaque conduit de cuivre jusqu’à sa pierre.
 4. Révéler chaque souvenir en Balayage, rester à moins de 1,65 case avec le faisceau dirigé sur lui et appeler Aziz avant sa déformation. Quitter la portée, détourner le regard, masquer la lumière ou changer de mode annule la fenêtre ; rapprochez-vous pour recommencer.
-5. Activer les pylônes dans l’ordre I, III, V, II, IV. Leur circuit suit désormais une boucle composée dans les couloirs du Palais.
+5. Activer les pylônes dans l’ordre I, III, V, II, IV. Chacun porte son rang en chevrons et sur son enseigne ; la rainure de cuivre au sol mène au suivant.
 6. Converger les contre-jours, puis attirer le Pharaon dans le rayon ou esquiver son coup : brûlez-le quand le HUD affiche « OMBRE OUVERTE ». S’il lève les bras vers le soleil, tenez-le une seconde en Focalisé.
 
 ## Accessibilité et mobile

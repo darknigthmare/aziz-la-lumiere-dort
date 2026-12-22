@@ -1,9 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
+import { loadEngine } from './helpers/engine.mjs';
 
-const [data, mechanics, visuals, source] = await Promise.all(['src/data.js', 'src/mechanics.js', 'src/visuals.js', 'src/game.js'].map(path => readFile(new URL(`../${path}`, import.meta.url), 'utf8')));
 function world(enemy = null, visible = true) {
   const tones = [], noises = [], nodes = new Map();
   const node = key => {
@@ -11,11 +10,8 @@ function world(enemy = null, visible = true) {
     return nodes.get(key);
   };
   const context = vm.createContext({ structuredClone, setTimeout() {}, document: { querySelector: node } });
-  vm.runInContext('globalThis.window = globalThis;', context);
-  vm.runInContext(data, context); vm.runInContext(mechanics, context);
-  vm.runInContext(visuals, context);
-  vm.runInContext(`${source.slice(source.indexOf("  'use strict';"), source.indexOf('  class AudioEngine {'))}\n${source.slice(source.indexOf('  class Game {'), source.indexOf('  const storage = new Storage();'))}\nglobalThis.TEST = { Game, Data };`, context);
-  const game = Object.create(context.TEST.Game.prototype);
+  const { Game } = loadEngine(context);
+  const game = Object.create(Game.prototype);
   Object.assign(game, {
     mode: 'playing', elapsed: 10, chapterIndex: 3, objectiveCount: 0, danger: 1,
     player: { x: 1.5, y: 1.5, a: 0, calm: 100, health: 100, battery: 100 },

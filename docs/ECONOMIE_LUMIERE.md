@@ -1,6 +1,6 @@
 # Économie de lumière mesurée
 
-Document produit par `node scripts-economy.mjs` : neuf campagnes entières jouées par le joueur automatique, avec les vraies règles et des tirages fixes. Il prouve les marges, pas le plaisir ; une personne prend plus de temps et plus de coups.
+Document produit par `node scripts-economy.mjs` : neuf campagnes entières jouées par le joueur automatique, avec les vraies règles et des tirages fixes. Il prouve les marges, pas le plaisir ; une personne prend plus de temps et plus de coups. À relancer après tout changement de règle : aucun test ne compare ce fichier.
 
 - **Prudent** : lampe allumée, miroirs lus en Balayage, appels dès 45 % de veille.
 - **Novice** : court, tourne les miroirs à l’aveugle, n’appelle qu’une fois Aziz endormi.

@@ -101,13 +101,31 @@ Les shaders ont été compilés et les images contrôlées dans Chromium avec un
 logiciel (SwiftShader). La fluidité sur cartes graphiques et téléphones réels, ainsi
 que Safari et Firefox, **n'ont pas été mesurés**.
 
+## Organisation du code
+
+Scripts classiques, chargés dans cet ordre par `index.html`, sans outil de
+construction. Chacun publie un seul objet `window.AZIZ_*`.
+
+| Fichier | Rôle |
+| --- | --- |
+| `texts.js` | Textes français du moteur et des menus, avec paramètres |
+| `data.js`, `mechanics.js` | Contenu des chapitres ; règles pures |
+| `visuals.js`, `atmosphere.js`, `shaders.js`, `renderer.js` | Rendu |
+| `profile.js` | Commandes, options, profil, collection |
+| `storage.js`, `audio.js`, `input.js` | Sauvegardes ; sons et voix ; périphériques |
+| `game.js` | Chapitres, menaces, rayon, affichage en jeu, repli Canvas |
+| `interface.js` | Menus, options, journal, dialogues, démarrage |
+
+Le jeu n'appelle les menus que par les quatre rappels de `AZIZ_GAME.ui`, remplis par
+`interface.js`. Les tests chargent ces mêmes fichiers (`tests/helpers/engine.mjs`).
+
 ---
 
 # Repli Canvas — accessoires et ancrages
 
 Ce lot conserve le moteur Canvas2D, les cartes, les identifiants de contenu, la
-version 1.2.0 et les données de sauvegarde. `src/visuals.js` est chargé avant
-`src/game.js`. Il contient la géométrie native, son manifeste de dimensions et les
+version 1.2.0 et les données de sauvegarde. `src/visuals.js` est chargé avant le
+moteur. Il contient la géométrie native, son manifeste de dimensions et les
 fonctions `drawProp` / `drawViewmodel`. Aucun bitmap, modèle externe, bibliothèque
 ou téléchargement n'est nécessaire.
 

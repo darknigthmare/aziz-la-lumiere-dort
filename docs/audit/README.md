@@ -12,13 +12,13 @@ Le livrable central est [AZIZ_Audit_Complet_2026-11-04.xlsx](AZIZ_Audit_Complet_
 
 | État du suivi | Lignes | Portée |
 |---|---:|---|
-| Corrigé et vérifié | 23 | Règles ciblées exécutées avec succès dans Node/VM ; aucune validation matérielle implicite |
-| Implémenté — recette visuelle restante | 40 | Code intégré et contrôles automatisés ; lecture, confort ou parcours réel encore à valider |
-| Partiellement implémenté | 5 | Une partie livrée, suite explicitement décrite |
-| À planifier | 4 | Chantier ouvert |
+| Corrigé et vérifié | 24 | Règles ciblées exécutées avec succès dans Node/VM ; aucune validation matérielle implicite |
+| Implémenté — recette visuelle restante | 41 | Code intégré et contrôles automatisés ; lecture, confort ou parcours réel encore à valider |
+| Partiellement implémenté | 6 | Une partie livrée, suite explicitement décrite |
+| À planifier | 1 | Chantier ouvert : WD-043, parties humaines |
 | **Total** | **72** | Aucun pourcentage de complétude globale du jeu n’est calculé |
 
-**Suivi du 22 décembre 2026 (PR #9).** Dix chantiers « À planifier » ont changé d’état : WD-001, 002, 005, 007, 014, 017 et 042 sont implémentés et attendent une recette humaine ; WD-003, 012 et 033 sont partiels. Aucun n’est déclaré vérifié : les preuves sont des tests Node, des captures et un joueur automatique, pas une partie jouée par une personne.
+**Suivi du 22 décembre 2026 (PR #9).** Treize chantiers « À planifier » ont changé d’état : WD-001, 002, 005, 007, 014, 017, 042 et GP-019 sont implémentés et attendent une recette humaine ; WD-003, 012, 033 et RT-007 sont partiels ; RT-006, la séparation du moteur, est vérifié par comparaison avant/après. Pour les autres, les preuves sont des tests Node, des captures et un joueur automatique, pas une partie jouée par une personne.
 
 La nature des actions reste **24 corrections, 33 améliorations et 15 ajouts** ; les priorités restent **25 P1, 44 P2 et 3 P3**. Les efforts du registre sont des estimations, pas des délais garantis.
 

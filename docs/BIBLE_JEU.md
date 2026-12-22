@@ -34,11 +34,15 @@ La tension vient du partage d’attention : observer la menace tout en surveilla
 | Focalisé | Charge sceaux et miroirs, agit sur certaines présences | Visée plus étroite |
 | Rempart | Protection rapprochée | Fatigue Aziz |
 | Lampe personnelle | Source d’appoint à huile | Ressource distincte du projecteur |
-| Magnésium | Réponse proche contre une menace visible | Ne doit pas agir partout sans cible |
+| Magnésium | Réponse proche contre une menace visible ; tiré dans le rayon, frappe tout ce que le rayon touche ; réveille Aziz | Ne doit pas agir partout sans cible ; six plaques au plus |
 
 **L’endormissement est le moment central du jeu** : assoupissement annoncé (vignette, manivelle, faisceau), noir complet, menaces en marche, appel, retour brutal de la lumière. Les trois signes sont redondants pour rester lisibles sans son ou sans image du faisceau. Aucun noir n’est définitif tant qu’il reste de la vigilance : Aziz finit par se réveiller, au prix du lien. L’enfant qui se tient derrière lui dans la vignette mesure la corruption.
 
-**Le rayon relie le temple.** Il descend de la première brèche et n’atteint un mécanisme que si le précédent est accompli ; accomplir le dernier l’envoie sur la sortie. Un mécanisme hors du rayon ne répond pas, un miroir mal tourné l’envoie réellement ailleurs : pendant la rotation le rayon balaie la salle et brûle ce qu’il croise, puis il tourne aux relais de cuivre et finit sur un mur, où un œil gravé regarde la bonne direction. Les suites sonores et rituelles n’affichent pas leur prochain élément, pour ne pas donner la solution. Le joueur placé dans le rayon renvoie un faisceau 35 % plus fort ; une menace qui le traverse brûle, sauf le Pharaon avant la convergence.
+**Le rayon relie le temple.** Il descend de la première brèche et n’atteint un mécanisme que si le précédent est accompli ; accomplir le dernier l’envoie sur la sortie. Un mécanisme hors du rayon ne répond pas, un miroir mal tourné l’envoie réellement ailleurs : pendant la rotation le rayon balaie la salle et brûle ce qu’il croise, puis il tourne aux relais de cuivre et finit sur un mur, où un œil gravé regarde la bonne direction. La suite sonore n’affiche pas son prochain élément, pour ne pas donner la solution. Au Palais, l’ordre se lit sur le bâti : une rainure de cuivre par pylône, un chevron par rang, une enseigne à disque et traits. Le joueur placé dans le rayon renvoie un faisceau 35 % plus fort ; une menace qui le traverse brûle, sauf le Pharaon avant la convergence.
+
+**Un mauvais reflet peut servir.** Cinq menaces des Miroirs et du Trône attendent sur un trajet possible du rayon. Si le cuivre est révélé et la famille déjà connue, l’invite dit laquelle se trouve sur le prochain reflet. Brûler ainsi demande de révéler le cuivre, puis de laisser un moment le rayon loin de sa route : cela coûte de la veille. Tourner sans avoir révélé reste une erreur.
+
+**Chaque lumière a un prix.** Appeler un Aziz reposé entame sa confiance ; l’appeler quand il vacille la renforce. Plus la confiance est haute, moins un bon signal en rapporte. Mesures sur neuf campagnes : [ECONOMIE_LUMIERE.md](ECONOMIE_LUMIERE.md).
 
 **Le premier sceau s’apprend par la lumière.** Aziz fait respirer le rayon pour montrer le chemin. Aucune menace ne bouge et Aziz ne fatigue pas avant ce sceau ; il s’assoupit juste après, pour montrer ce que coûte la lumière. Une touche ne s’affiche que si le geste tarde.
 

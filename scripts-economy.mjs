@@ -15,7 +15,7 @@ if (difficulty) {
   // Trois campagnes à la fois : assez pour finir vite, sans saturer la machine.
   for (const name of Object.keys(NAMES)) runs.push(...await Promise.all(STYLES.map(async item => JSON.parse((await promisify(execFile)(process.execPath, [self, name, item])).stdout))));
   const chapters = runs[0].report.map(item => item.chapter), text = ['# Économie de lumière mesurée', '',
-    'Document produit par `node scripts-economy.mjs` : neuf campagnes entières jouées par le joueur automatique, avec les vraies règles et des tirages fixes. Il prouve les marges, pas le plaisir ; une personne prend plus de temps et plus de coups.', '',
+    'Document produit par `node scripts-economy.mjs` : neuf campagnes entières jouées par le joueur automatique, avec les vraies règles et des tirages fixes. Il prouve les marges, pas le plaisir ; une personne prend plus de temps et plus de coups. À relancer après tout changement de règle : aucun test ne compare ce fichier.', '',
     '- **Prudent** : lampe allumée, miroirs lus en Balayage, appels dès 45 % de veille.', '- **Novice** : court, tourne les miroirs à l’aveugle, n’appelle qu’une fois Aziz endormi.', '- **Économe** : éteint la lampe dans le rayon ou loin des menaces.', '',
     '## Campagnes', '', '| Difficulté | Style | Durée | Morts | Coups | Erreurs | Menaces défaites par le rayon | Confiance | Corruption | Fin |', '|---|---|---:|---:|---:|---:|---:|---:|---:|---|'];
   const ENDINGS = { true_dawn: 'L’Aube véritable', guardian: 'Le Gardien', false_light: 'La Fausse lumière', eternal_sleep: 'Le Sommeil éternel' };

@@ -1,20 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
+import { loadEngine } from './helpers/engine.mjs';
 
 // Méthodes réelles exécutées dans Node avec stockage/éléments DOM minimaux.
 // Aucune navigation de menus, mise en page ou compatibilité navigateur n'est
 // revendiquée par ce harness : ces parcours restent une recette séparée.
-const root = new URL('../', import.meta.url);
-const [dataSource, mechanicsSource, visualsSource, gameSource] = await Promise.all(
-  ['src/data.js', 'src/mechanics.js', 'src/visuals.js', 'src/game.js'].map(path => readFile(new URL(path, root), 'utf8'))
-);
-const declarationsStart = gameSource.indexOf("  'use strict';");
-const storageEnd = gameSource.indexOf('  class AudioEngine {');
-const inputStart = gameSource.indexOf('  class Input {');
-const gameEnd = gameSource.indexOf('  const storage = new Storage();', inputStart);
-assert.ok(declarationsStart >= 0 && storageEnd > declarationsStart && inputStart > storageEnd && gameEnd > inputStart);
 
 function environment({ rejectStorage = false } = {}) {
   const values = new Map(), nodes = new Map();
@@ -38,18 +29,9 @@ function environment({ rejectStorage = false } = {}) {
       getItem(key) { storageAccess(); return values.get(key) ?? null; },
       setItem(key, value) { storageAccess(); writes++; values.set(key, value); },
       removeItem(key) { storageAccess(); writes++; values.delete(key); }
-    },
-    updateContinueButton() {}, syncModalState() {}
+    }
   });
-  vm.runInContext('globalThis.window = globalThis;', context);
-  vm.runInContext(dataSource, context);
-  vm.runInContext(mechanicsSource, context);
-  vm.runInContext(visualsSource, context);
-  vm.runInContext(`${gameSource.slice(declarationsStart, storageEnd)}
-    ${gameSource.slice(inputStart, gameEnd)}
-    globalThis.TEST = { Storage, Game, Input, Data, DEFAULT_STATS, DEFAULT_CHAPTER_STATS, STORAGE_KEY, PROFILE_KEY };
-  `, context);
-  return { ...context.TEST, values, nodes, node, pads, get writes() { return writes; } };
+  return { ...loadEngine(context), values, nodes, node, pads, get writes() { return writes; } };
 }
 
 function campaign(env, chapterIndex = 0, health = 61) {

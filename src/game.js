@@ -1,1004 +1,26 @@
+// Le jeu : chapitres, règles, menaces, rayon, affichage et repli Canvas.
 (() => {
   'use strict';
 
+  const Texts = window.AZIZ_TEXTS;
   const Data = window.AZIZ_DATA;
   const Mechanics = window.AZIZ_MECHANICS;
   const Visuals = window.AZIZ_VISUALS;
   const Atmosphere = window.AZIZ_ATMOSPHERE;
   const Renderer = window.AZIZ_RENDERER?.Renderer;
-  if (!Data || !Mechanics || !Visuals) throw new Error('Le moteur AZIZ est incomplet.');
-
-  const $ = selector => document.querySelector(selector);
-  const $$ = selector => [...document.querySelectorAll(selector)];
-  const clone = value => structuredClone(value);
   const { clamp, angleDelta, projectorState, nextProjectorMode, canOperateObjective, tensionTarget, endingKey, formatDuration } = Mechanics;
-  const STORAGE_KEY = 'aziz-v1.2.0-save';
-  const PROFILE_KEY = 'aziz-v1.2.0-profile';
-  const ORIENTATIONS = ['nord', 'est', 'sud', 'ouest'];
-  const TOWARD = ['le nord', 'l’est', 'le sud', 'l’ouest'];
+  const { $, clone, ORIENTATIONS, TOWARD, actionKeys, actionCodes, actionLabel, DEFAULT_PROFILE, DEFAULT_STATS, DEFAULT_CHAPTER_STATS, finite, bounded, DIFFICULTY_ORDER, knownDifficulty, emptyCampaignEvents } = window.AZIZ_PROFILE;
+
   // Conduits du Puits (0 à 2), puis rainures du Palais (pylônes I à V) : couleur, nom, voix.
   const CONDUITS = [
-    { color: '#63c9c4', name: 'CONDUIT DU SOUFFLE · SA PIERRE', tone: 262, length: 1.5, wave: 'sine' },
-    { color: '#b9a7e0', name: 'CONDUIT DU SILENCE · SA PIERRE', tone: 87, length: 2.2, wave: 'sine' },
-    { color: '#ffc65a', name: 'CONDUIT DU SOLEIL · SA PIERRE', tone: 392, length: .9, wave: 'triangle' },
-    ...Visuals.PYLON_COLORS.map((color, index) => ({ color, name: `RAINURE DU PYLÔNE ${['I', 'II', 'III', 'IV', 'V'][index]} · IL`, tone: [196, 220, 262, 294, 330][index], length: 1.2, wave: 'triangle' }))
+    { color: '#63c9c4', name: Texts.conduitDuSouffleSaPierre, tone: 262, length: 1.5, wave: 'sine' },
+    { color: '#b9a7e0', name: Texts.conduitDuSilenceSaPierre, tone: 87, length: 2.2, wave: 'sine' },
+    { color: '#ffc65a', name: Texts.conduitDuSoleilSaPierre, tone: 392, length: .9, wave: 'triangle' },
+    ...Visuals.PYLON_COLORS.map((color, index) => ({ color, name: Texts.rainureDuPyloneIl(['I', 'II', 'III', 'IV', 'V'][index]), tone: [196, 220, 262, 294, 330][index], length: 1.2, wave: 'triangle' }))
   ];
-  const ACTIONS = Object.freeze({
-    forward: { title: 'Avancer', keys: ['KeyW', 'KeyZ', 'ArrowUp'] },
-    backward: { title: 'Reculer', keys: ['KeyS', 'ArrowDown'] },
-    strafeLeft: { title: 'Pas à gauche', keys: ['KeyA', 'KeyQ'] },
-    strafeRight: { title: 'Pas à droite', keys: ['KeyD'] },
-    turnLeft: { title: 'Tourner à gauche', keys: ['ArrowLeft'] },
-    turnRight: { title: 'Tourner à droite', keys: ['ArrowRight'] },
-    run: { title: 'Courir', keys: ['ShiftLeft', 'ShiftRight'], touch: 'COURIR', pad: 'Clic stick gauche' },
-    interact: { title: 'Examiner / actionner', keys: ['KeyE', 'Enter'], codes: ['Mouse0', 'Pad:interact', 'Touch:interact'], touch: 'EXAMINER', pad: 'A / Croix', mouse: 'clic gauche' },
-    call: { title: 'Appeler Aziz', keys: ['KeyF'], codes: ['Pad:call', 'Touch:call'], touch: 'AZIZ', pad: 'X / Carré' },
-    signal: { title: 'Changer le projecteur', keys: ['KeyC'], codes: ['Mouse2', 'Pad:signal', 'Touch:signal'], touch: 'SIGNAL', pad: 'B / Rond', mouse: 'clic droit' },
-    flash: { title: 'Flash au magnésium', keys: ['Space'], codes: ['Pad:flash', 'Touch:flash'], touch: 'FLASH', pad: 'Y / Triangle' },
-    lamp: { title: 'Allumer / éteindre la lampe', keys: ['KeyL'], codes: ['Pad:lamp', 'Touch:lamp'], touch: 'LAMPE', pad: 'LB / L1' },
-    journal: { title: 'Ouvrir le carnet', keys: ['Tab', 'KeyJ'], codes: ['Pad:journal'], touch: 'Pause → Journal', pad: 'View / Pavé tactile' },
-    pause: { title: 'Pause', keys: ['Escape'], codes: ['Escape', 'Pad:pause', 'Touch:pause'], touch: 'Ⅱ', pad: 'Menu / Options' }
-  });
-  const DEFAULT_BINDINGS = Object.freeze(Object.fromEntries(Object.entries(ACTIONS).map(([key, action]) => [key, Object.freeze([...action.keys])])));
-  const validBinding = (code, action) => typeof code === 'string' &&
-    (/^(Key[A-Z]|Digit[0-9]|Numpad[0-9]|Arrow(Up|Down|Left|Right)|Space|Enter|Shift(Left|Right)|Backspace|Comma|Period|Slash|Semicolon|Quote|BracketLeft|BracketRight|Backslash|Minus|Equal)$/.test(code) || code === 'Escape' && action === 'pause' || code === 'Tab' && action === 'journal');
-  function normalizeBindings(candidate) {
-    const result = {};
-    const used = new Set();
-    for (const [action, defaults] of Object.entries(DEFAULT_BINDINGS)) {
-      const raw = candidate?.[action];
-      const keys = Array.isArray(raw) && raw.length > 0 && raw.length <= 3 && raw.every(code => validBinding(code, action)) ? [...new Set(raw)] : [...defaults];
-      if (keys.some(code => used.has(code))) return clone(DEFAULT_BINDINGS);
-      keys.forEach(code => used.add(code));
-      result[action] = keys;
-    }
-    return result;
-  }
-  const actionKeys = (profile, action) => profile?.options?.bindings?.[action] || DEFAULT_BINDINGS[action];
-  const actionCodes = (profile, action) => [...actionKeys(profile, action), ...(ACTIONS[action].codes || [])];
-  function keyLabel(code) {
-    const names = { ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', Space: 'Espace', Enter: 'Entrée', Escape: 'Échap', Tab: 'Tab', ShiftLeft: 'Maj gauche', ShiftRight: 'Maj droite', Backspace: 'Retour arrière', Comma: ',', Period: '.', Slash: '/', Semicolon: ';', Quote: "'", BracketLeft: '[', BracketRight: ']', Backslash: '\\', Minus: '-', Equal: '=' };
-    return names[code] || code.replace(/^Key|^Digit/, '').replace(/^Numpad/, 'Pavé ');
-  }
-  function actionLabel(profile, device, action) {
-    const definition = ACTIONS[action];
-    if (device === 'touch' && definition.touch) return definition.touch;
-    if (device === 'gamepad' && definition.pad) return definition.pad;
-    const keys = actionKeys(profile, action).map(keyLabel).join(' / ');
-    return device === 'mouse' && definition.mouse ? `${keys} / ${definition.mouse}` : keys;
-  }
-  function remapBinding(profile, action, code) {
-    if (!Object.hasOwn(ACTIONS, action) || !validBinding(code, action)) return 'Cette touche est réservée ou indisponible. Choisissez une touche simple.';
-    const bindings = normalizeBindings(profile.options.bindings);
-    const conflict = Object.entries(bindings).find(([other, keys]) => other !== action && keys.includes(code));
-    if (conflict) return `${keyLabel(code)} est déjà utilisée pour « ${ACTIONS[conflict[0]].title} ». Choisissez une autre touche.`;
-    profile.options.bindings = { ...bindings, [action]: [code] };
-    return '';
-  }
-  function controlsSummary(profile, device) {
-    const label = action => actionLabel(profile, device, action);
-    const move = device === 'touch' ? 'Joystick : marcher · glisser sur la vue : regarder' : device === 'gamepad' ? 'Stick gauche : marcher · stick droit : regarder' :
-      `${label('forward')} / ${label('backward')} : avancer / reculer · ${label('strafeLeft')} / ${label('strafeRight')} : pas de côté · ${label('turnLeft')} / ${label('turnRight')} : tourner · souris : regarder`;
-    return `${move} · ${label('run')} : courir · ${label('interact')} : examiner · ${label('call')} : appeler Aziz · ${label('signal')} : signal · ${label('flash')} : flash · ${label('lamp')} : lampe · ${label('journal')} : carnet · ${label('pause')} : pause.`;
-  }
-  function collectionEntries(profile, { category = 'archives', filter = 'all', chapter = 'all' } = {}) {
-    let entries;
-    if (category === 'achievements') entries = Data.ACHIEVEMENTS.map(item => {
-      const found = profile.achievements.includes(item.id);
-      const secret = item.id === 'aube' && !found;
-      return { id: item.id, found, title: secret ? 'Succès secret' : item.title,
-        text: `${found ? 'Obtenu' : 'À accomplir'} · ${secret ? 'Découvrez un dénouement rare.' : item.description}` };
-    });
-    else if (category === 'endings') entries = Object.entries(Data.ENDINGS).map(([id, ending]) => {
-      const found = profile.endings.includes(id);
-      return { id, found, title: found ? ending.title : 'Fin non découverte', text: found ? ending.text : 'Poursuivez votre relation avec Aziz pour découvrir un autre dénouement.' };
-    });
-    else entries = Data.ARCHIVES.filter(item => chapter === 'all' || item.chapter === Number(chapter)).map(item => {
-      const found = profile.archives.includes(item.id);
-      return { id: item.id, found, title: item.title, text: found ? item.text : 'Document non découvert.' };
-    });
-    return entries.filter(entry => filter === 'all' || (filter === 'found' ? entry.found : !entry.found));
-  }
-  function notebookEntries(profile) {
-    const discovered = new Set(profile.notebook || []);
-    return Data.CHAPTERS.map(chapter => ({
-      id: chapter.id, title: chapter.title,
-      entries: [
-        ...chapter.objects.filter(object => discovered.has(object.id)).map(object => ({
-          title: object.label,
-          text: object.text ? object.text : chapter.mechanic === 'align' ?
-            `Orientation constatée : ${ORIENTATIONS[object.targetOrientation]}.` : 'Mécanisme actionné au cours d’une expédition.'
-        })),
-        ...Data.ARCHIVES.filter(archive => archive.chapter === chapter.index && profile.archives.includes(archive.id)).map(archive => ({ title: archive.title, text: archive.text }))
-      ]
-    })).filter(chapter => chapter.entries.length);
-  }
-  const DEFAULT_OPTIONS = Object.freeze({
-    volume: .68,
-    effectsVolume: 1,
-    ambienceVolume: .8,
-    voiceVolume: 1,
-    reduceDynamicRange: false,
-    brightness: 1,
-    reduceFlashes: false,
-    sensitivity: .9,
-    fov: 66,
-    quality: 'auto',
-    subtitles: true,
-    voices: false,
-    reduceMotion: false,
-    largeText: false,
-    highContrast: false,
-    directionCues: true,
-    bindings: DEFAULT_BINDINGS,
-    touchScale: 1,
-    touchSide: 'right',
-    touchSprint: 'toggle'
-  });
-  const DEFAULT_PROFILE = Object.freeze({
-    difficulty: 'expedition',
-    unlocked: 1,
-    archives: [],
-    achievements: [],
-    endings: [],
-    visited: [],
-    notebook: [],
-    notebookRecent: null,
-    onboardingComplete: false,
-    options: DEFAULT_OPTIONS
-  });
-  const DEFAULT_STATS = Object.freeze({
-    calls: 0,
-    flashes: 0,
-    hits: 0,
-    signals: 0,
-    revives: 0,
-    deaths: 0,
-    puzzleErrors: 0,
-    correctResponses: 0,
-    objectives: 0,
-    objectiveAttempts: 0,
-    chaptersCompleted: 0,
-    rayKills: 0,
-    startedAt: 0
-  });
-  const DEFAULT_CHAPTER_STATS = Object.freeze({ calls: 0, flashes: 0, hits: 0, mirrorErrors: 0 });
 
-  const finite = (value, fallback = 0) => Number.isFinite(value) ? value : fallback;
-  const bounded = (value, minimum, maximum, fallback = minimum) => clamp(finite(value, fallback), minimum, maximum);
-  const uniqueAllowed = (values, allowed) => [...new Set((Array.isArray(values) ? values : []).filter(value => allowed.has(value)))];
-  const DIFFICULTY_ORDER = ['exploration', 'expedition', 'eclipse'];
-  const knownDifficulty = value => DIFFICULTY_ORDER.includes(value) ? value : null;
-  const emptyCampaignEvents = () => ({ objectives: [], responses: [], chapters: [] });
-  const connectedGamepad = () => Array.from(navigator.getGamepads?.() || []).find(pad => pad && pad.connected !== false);
-
-  class Storage {
-    constructor() {
-      this.memory = new Map();
-      this.degraded = false;
-      this.onDegraded = null;
-    }
-
-    markDegraded() {
-      if (this.degraded) return;
-      this.degraded = true;
-      queueMicrotask(() => this.onDegraded?.());
-    }
-
-    read(key) {
-      if (this.degraded && this.memory.has(key)) return this.memory.get(key);
-      try {
-        const value = localStorage.getItem(key);
-        this.memory.set(key, value);
-        return value;
-      } catch {
-        this.markDegraded();
-        return this.memory.get(key) ?? null;
-      }
-    }
-
-    write(key, value) {
-      this.memory.set(key, value);
-      try {
-        localStorage.setItem(key, value);
-        return true;
-      } catch {
-        this.markDegraded();
-        return false;
-      }
-    }
-
-    remove(key) {
-      this.memory.set(key, null);
-      try {
-        localStorage.removeItem(key);
-        return true;
-      } catch {
-        this.markDegraded();
-        return false;
-      }
-    }
-
-    normalizeProfile(candidate) {
-      const raw = candidate && typeof candidate === 'object' ? candidate : {};
-      const rawOptions = raw.options && typeof raw.options === 'object' ? raw.options : {};
-      const difficulty = typeof raw.difficulty === 'string' && Object.hasOwn(Data.DIFFICULTIES, raw.difficulty) ? raw.difficulty : DEFAULT_PROFILE.difficulty;
-      const archiveIds = new Set(Data.ARCHIVES.map(item => item.id));
-      const achievementIds = new Set(Data.ACHIEVEMENTS.map(item => item.id));
-      const endingIds = new Set(Object.keys(Data.ENDINGS));
-      const chapterIds = new Set(Data.CHAPTERS.map(item => item.id));
-      const noteIds = new Set(Data.CHAPTERS.flatMap(chapter => chapter.objects.filter(object => object.type === 'inscription' || object.type === chapter.kind).map(object => object.id)));
-      for (const type of Object.keys(Data.THREATS)) noteIds.add(`threat:${type}`);
-      const recent = raw.notebookRecent;
-      const quality = ['auto', 'low', 'high', 'ultra'].includes(rawOptions.quality) ? rawOptions.quality : DEFAULT_OPTIONS.quality;
-      return {
-        difficulty,
-        unlocked: Math.trunc(bounded(raw.unlocked, 1, 6, 1)),
-        archives: uniqueAllowed(raw.archives, archiveIds),
-        achievements: uniqueAllowed(raw.achievements, achievementIds),
-        endings: uniqueAllowed(raw.endings, endingIds),
-        visited: uniqueAllowed(raw.visited, chapterIds),
-        notebook: uniqueAllowed(raw.notebook, noteIds),
-        notebookRecent: recent && chapterIds.has(recent.chapterId) && typeof recent.text === 'string' ? { chapterId: recent.chapterId, text: recent.text.trim().slice(0, 1000) } : null,
-        onboardingComplete: raw.onboardingComplete === true,
-        options: {
-          volume: bounded(rawOptions.volume, 0, 1, DEFAULT_OPTIONS.volume),
-          effectsVolume: bounded(rawOptions.effectsVolume, 0, 1, DEFAULT_OPTIONS.effectsVolume),
-          ambienceVolume: bounded(rawOptions.ambienceVolume, 0, 1, DEFAULT_OPTIONS.ambienceVolume),
-          voiceVolume: bounded(rawOptions.voiceVolume, 0, 1, DEFAULT_OPTIONS.voiceVolume),
-          reduceDynamicRange: rawOptions.reduceDynamicRange === true,
-          brightness: bounded(rawOptions.brightness, .7, 1.6, DEFAULT_OPTIONS.brightness),
-          reduceFlashes: rawOptions.reduceFlashes === true,
-          sensitivity: bounded(rawOptions.sensitivity, .3, 2, DEFAULT_OPTIONS.sensitivity),
-          fov: bounded(rawOptions.fov, 55, 85, DEFAULT_OPTIONS.fov),
-          quality,
-          subtitles: rawOptions.subtitles !== false,
-          voices: rawOptions.voices === true,
-          reduceMotion: rawOptions.reduceMotion === true,
-          largeText: rawOptions.largeText === true,
-          highContrast: rawOptions.highContrast === true,
-          directionCues: rawOptions.directionCues !== false,
-          bindings: normalizeBindings(rawOptions.bindings),
-          touchScale: bounded(rawOptions.touchScale, .85, 1.25, 1),
-          touchSide: rawOptions.touchSide === 'left' ? 'left' : 'right',
-          touchSprint: rawOptions.touchSprint === 'hold' ? 'hold' : 'toggle'
-        }
-      };
-    }
-
-    validProfile(candidate) {
-      return !!candidate && typeof candidate === 'object' &&
-        Array.isArray(candidate.archives) && Array.isArray(candidate.achievements) && Array.isArray(candidate.endings);
-    }
-
-    normalizeSave(candidate) {
-      if (!candidate || candidate.version !== Data.VERSION || !Number.isInteger(candidate.chapterIndex)) return null;
-      const chapterIndex = candidate.chapterIndex;
-      const level = Data.CHAPTERS[chapterIndex];
-      if (!level || !candidate.player || typeof candidate.player !== 'object') return null;
-      const walkable = (x, y) => Number.isFinite(x) && Number.isFinite(y) && x >= 1 && y >= 1 &&
-        x < level.w - 1 && y < level.h - 1 && level.grid[Math.floor(y)]?.[Math.floor(x)] === 0;
-      // Les plans ont été redessinés : une ancienne position murée rejoint la case libre la plus proche.
-      const nearestFree = (x, y) => {
-        let best = level.start, gap = Infinity;
-        if (x >= 1 && y >= 1 && x < level.w - 1 && y < level.h - 1) level.grid.forEach((row, cy) => row.forEach((value, cx) => {
-          const distance = Math.hypot(cx + .5 - x, cy + .5 - y);
-          if (value === 0 && distance < gap) { gap = distance; best = { x: cx + .5, y: cy + .5 }; }
-        }));
-        return best;
-      };
-      const { x: playerX, y: playerY } = walkable(candidate.player.x, candidate.player.y) ? candidate.player : nearestFree(candidate.player.x, candidate.player.y);
-      const objectIds = new Set(level.objects.map(item => item.id));
-      const completedIds = uniqueAllowed(candidate.completedIds, objectIds);
-      const rawObjectStates = candidate.objectStates && typeof candidate.objectStates === 'object' ? candidate.objectStates : {};
-      const objectStates = {};
-      for (const object of level.objects) {
-        const state = rawObjectStates[object.id];
-        if (!state || typeof state !== 'object') continue;
-        objectStates[object.id] = {
-          done: state.done === true,
-          used: state.used === true,
-          orientation: Math.trunc(bounded(state.orientation, 0, 3, object.orientation || 0)),
-          progress: bounded(state.progress, 0, 1, 0),
-          attempts: Math.trunc(bounded(state.attempts, 0, 99, 0)),
-          revealed: state.revealed === true
-        };
-      }
-      const rawEnemies = new Map((Array.isArray(candidate.enemyStates) ? candidate.enemyStates : []).map(item => [item?.id, item]));
-      const deadEnemies = new Set(Array.isArray(candidate.deadEnemies) ? candidate.deadEnemies : []);
-      const enemyStates = level.enemies.map(enemy => {
-        const raw = rawEnemies.get(enemy.id) || {};
-        const x = walkable(raw.x, raw.y) ? raw.x : enemy.x;
-        const y = walkable(raw.x, raw.y) ? raw.y : enemy.y;
-        return {
-          id: enemy.id,
-          x,
-          y,
-          health: bounded(raw.health, 0, Data.THREATS[enemy.type].health, enemy.health),
-          alive: deadEnemies.has(enemy.id) ? false : raw.alive !== false,
-          alert: bounded(raw.alert, 0, 1, 0),
-          memory: bounded(raw.memory, 0, 20, 0),
-          targetX: walkable(raw.targetX, raw.targetY) ? raw.targetX : null,
-          targetY: walkable(raw.targetX, raw.targetY) ? raw.targetY : null,
-          state: ['dormant', 'investigate', 'chase', 'search', 'stunned'].includes(raw.state) ? raw.state : 'dormant',
-          eclipses: bounded(raw.eclipses, 0, 2, 0)
-        };
-      });
-      const rawAziz = candidate.aziz && typeof candidate.aziz === 'object' ? candidate.aziz : {};
-      const rawStats = candidate.stats && typeof candidate.stats === 'object' ? candidate.stats : {};
-      const rawChapterStats = candidate.chapterStats && typeof candidate.chapterStats === 'object' ? candidate.chapterStats : {};
-      const stats = {};
-      for (const key of Object.keys(DEFAULT_STATS)) stats[key] = Math.max(0, finite(rawStats[key], DEFAULT_STATS[key]));
-      // Les actions cumulées restent distinctes des événements validés une fois.
-      // Une ancienne sauvegarde ne permet de reconstruire que les étapes prouvées.
-      const reached = Data.CHAPTERS.slice(0, chapterIndex + 1);
-      const objectiveIds = new Set(reached.flatMap(chapter => chapter.objects.filter(object => object.type === chapter.kind).map(object => object.id)));
-      const responseIds = new Set(reached.flatMap(chapter => [
-        ...chapter.objects.filter(object => object.type === 'memory').map(object => `memory:${object.id}`),
-        ...chapter.enemies.filter(enemy => enemy.type === 'veiled').map(enemy => `veil:${enemy.id}`)
-      ]));
-      const rawEvents = candidate.campaignEvents;
-      const legacyCompleted = !rawEvents && stats.chaptersCompleted >= chapterIndex ? reached.slice(0, chapterIndex) : [];
-      const knownObjectives = [
-        ...legacyCompleted.flatMap(chapter => chapter.objects.filter(object => object.type === chapter.kind)),
-        ...level.objects.filter(object => object.type === level.kind && (completedIds.includes(object.id) || objectStates[object.id]?.done))
-      ];
-      const objectiveEvents = uniqueAllowed([...(Array.isArray(rawEvents?.objectives) ? rawEvents.objectives : []), ...knownObjectives.map(object => object.id)], objectiveIds);
-      const provenResponses = objectiveEvents.map(id => `memory:${id}`).filter(id => responseIds.has(id));
-      const campaignEvents = {
-        objectives: objectiveEvents,
-        responses: uniqueAllowed([...(Array.isArray(rawEvents?.responses) ? rawEvents.responses : []), ...provenResponses], responseIds),
-        chapters: uniqueAllowed(rawEvents ? rawEvents.chapters : legacyCompleted.map(chapter => chapter.id), new Set(reached.map(chapter => chapter.id)))
-      };
-      stats.objectiveAttempts = Math.max(stats.objectiveAttempts, stats.objectives, campaignEvents.objectives.length);
-      stats.objectives = campaignEvents.objectives.length;
-      stats.correctResponses = campaignEvents.responses.length;
-      stats.chaptersCompleted = campaignEvents.chapters.length;
-      const difficulty = knownDifficulty(candidate.difficulty);
-      const rawDifficulty = candidate.campaignDifficulty || {};
-      const started = knownDifficulty(rawDifficulty.started);
-      const played = [started, knownDifficulty(rawDifficulty.lowest), difficulty].filter(Boolean);
-      const campaignDifficulty = {
-        started,
-        lowest: played.length ? DIFFICULTY_ORDER[Math.min(...played.map(value => DIFFICULTY_ORDER.indexOf(value)))] : null,
-        fromStart: rawDifficulty.fromStart === true && !!started
-      };
-      const chapterStats = {};
-      for (const key of Object.keys(DEFAULT_CHAPTER_STATS)) chapterStats[key] = Math.max(0, finite(rawChapterStats[key], DEFAULT_CHAPTER_STATS[key]));
-      return {
-        version: Data.VERSION,
-        chapterIndex,
-        player: {
-          x: playerX,
-          y: playerY,
-          a: finite(candidate.player.a, level.start.a),
-          health: bounded(candidate.player.health, 0.1, 100, 100),
-          battery: bounded(candidate.player.battery, 0, 100, 100),
-          flashes: Math.trunc(bounded(candidate.player.flashes, 0, 6, 3)),
-          lampOn: candidate.player.lampOn !== false,
-          calm: bounded(candidate.player.calm, 0, 100, 100)
-        },
-        aziz: {
-          wake: bounded(rawAziz.wake, 0, 100, 100),
-          trust: bounded(rawAziz.trust, 0, 100, 50),
-          corruption: bounded(rawAziz.corruption, 0, 100, 0),
-          sync: bounded(rawAziz.sync, 0, 100, 35),
-          mode: Mechanics.normalizeMode(rawAziz.mode)
-        },
-        completedIds,
-        objectStates,
-        enemyStates,
-        explored: [...new Set(Array.isArray(candidate.explored) ? candidate.explored : [])].filter(key => Number.isInteger(key) && key >= 0 && level.grid[Math.floor(key / level.w)]?.[key % level.w] === 0),
-        elapsed: Math.max(0, finite(candidate.elapsed, 0)),
-        campaignElapsed: Math.max(0, finite(candidate.campaignElapsed, finite(candidate.elapsed, 0))),
-        difficulty,
-        campaignDifficulty,
-        campaignEvents,
-        stats,
-        chapterStats,
-        savedAt: typeof candidate.savedAt === 'string' ? candidate.savedAt : null
-      };
-    }
-
-    getProfile() {
-      try { return this.normalizeProfile(JSON.parse(this.read(PROFILE_KEY))); }
-      catch { return this.normalizeProfile(null); }
-    }
-
-    saveProfile(profile) {
-      this.write(PROFILE_KEY, JSON.stringify(this.normalizeProfile(profile)));
-    }
-
-    getSave() {
-      try { return this.normalizeSave(JSON.parse(this.read(STORAGE_KEY))); }
-      catch { return null; }
-    }
-
-    save(snapshot) {
-      const normalized = this.normalizeSave({ ...snapshot, version: Data.VERSION });
-      if (!normalized) throw new Error('État de campagne invalide.');
-      normalized.savedAt = new Date().toISOString();
-      this.write(STORAGE_KEY, JSON.stringify(normalized));
-      return normalized;
-    }
-
-    clear() {
-      this.remove(STORAGE_KEY);
-    }
-
-    export() {
-      return JSON.stringify({
-        schema: 'aziz-save',
-        version: Data.VERSION,
-        exportedAt: new Date().toISOString(),
-        buildRevision: window.AZIZ_RELEASE?.revision || 'local',
-        save: this.getSave(),
-        profile: this.getProfile()
-      }, null, 2);
-    }
-
-    prepareImport(text) {
-      const bundle = JSON.parse(text);
-      if (!bundle || bundle.schema !== 'aziz-save' || bundle.version !== Data.VERSION || !this.validProfile(bundle.profile)) {
-        throw new Error('Sauvegarde AZIZ v1.2.0 invalide.');
-      }
-      const profile = this.normalizeProfile(bundle.profile);
-      const save = bundle.save === null ? null : this.normalizeSave(bundle.save);
-      if (bundle.save !== null && !save) throw new Error('État de campagne corrompu ou incompatible.');
-      return { profile, save };
-    }
-
-    import(text) {
-      const { profile, save } = this.prepareImport(text);
-      this.write(PROFILE_KEY, JSON.stringify(profile));
-      if (save) this.write(STORAGE_KEY, JSON.stringify(save));
-      return { profile, save };
-    }
-  }
-
-  class AudioEngine {
-    constructor(profile) {
-      this.profile = profile;
-      this.ctx = null;
-      this.master = null;
-      this.buses = null;
-      this.compressor = null;
-      this.suspended = true;
-      this.voiceToken = 0;
-      this.previewToken = 0;
-      this.previewActive = false;
-      this.voiceActive = false;
-      this.drone = null;
-      this.pulse = null;
-      this.nextBeat = 0;
-      this.nextCreak = 0;
-      this.nextCrank = 0;
-      this.nextNote = 0;
-      this.noteIndex = 0;
-      this.lastNod = 'awake';
-    }
-
-    ensure() {
-      if (this.ctx) {
-        if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
-        this.applyMix();
-        return true;
-      }
-      const AudioContextClass = window.AudioContext || window.webkitAudioContext;
-      if (!AudioContextClass) return false;
-      try {
-        this.ctx = new AudioContextClass();
-        this.master = this.ctx.createGain();
-        this.buses = { effects: this.ctx.createGain(), ambience: this.ctx.createGain() };
-        this.buses.effects.connect(this.master);
-        this.buses.ambience.connect(this.master);
-        this.compressor = this.ctx.createDynamicsCompressor?.();
-        if (this.compressor) this.master.connect(this.compressor).connect(this.ctx.destination);
-        else this.master.connect(this.ctx.destination);
-        // Résonance de pierre : réponse impulsionnelle calculée, sans fichier.
-        if (this.ctx.createConvolver) {
-          const rate = this.ctx.sampleRate, size = Math.ceil(rate * 2.4), impulse = this.ctx.createBuffer(2, size, rate);
-          for (let side = 0; side < 2; side++) {
-            const channel = impulse.getChannelData(side);
-            for (let index = 0, low = 0; index < size; index++) {
-              const time = index / rate;
-              low += (Math.random() * 2 - 1 - low) * (.55 * Math.exp(-time * 1.4) + .05);
-              channel[index] = low * Math.exp(-time * 2.6) * (index < rate * .012 ? 0 : 1);
-            }
-          }
-          const hall = this.ctx.createConvolver(), wet = this.ctx.createGain();
-          hall.buffer = impulse;
-          wet.gain.value = .5;
-          this.buses.effects.connect(hall).connect(wet).connect(this.master);
-        }
-        this.applyMix();
-        const oscillator = this.ctx.createOscillator();
-        const gain = this.ctx.createGain();
-        oscillator.type = 'sawtooth';
-        oscillator.frequency.value = 39;
-        gain.gain.value = .026;
-        oscillator.connect(gain).connect(this.buses.ambience);
-        oscillator.start();
-        this.drone = { oscillator, gain };
-        return true;
-      } catch {
-        this.ctx = null;
-        return false;
-      }
-    }
-
-    applyMix() {
-      const options = this.profile.options;
-      if (this.master) this.master.gain.value = options.volume * .24;
-      if (this.buses) {
-        this.buses.effects.gain.value = finite(options.effectsVolume, 1);
-        this.buses.ambience.gain.value = finite(options.ambienceVolume, .8);
-      }
-      if (this.compressor) {
-        this.compressor.threshold.value = options.reduceDynamicRange ? -24 : 0;
-        this.compressor.knee.value = options.reduceDynamicRange ? 18 : 0;
-        this.compressor.ratio.value = options.reduceDynamicRange ? 4 : 1;
-        this.compressor.attack.value = .01;
-        this.compressor.release.value = .2;
-      }
-      if (this.voiceActive && (!options.voices || options.volume <= 0 || options.voiceVolume <= 0)) this.cancelSpeech();
-    }
-
-    cancelSpeech() {
-      this.voiceToken++;
-      this.voiceActive = false;
-      window.speechSynthesis?.cancel();
-    }
-
-    localVoice() {
-      try {
-        return window.speechSynthesis?.getVoices?.().filter(voice => voice.localService === true && /^fr(?:-|_|$)/i.test(voice.lang))
-          .sort((a, b) => Number(b.lang === 'fr-FR') - Number(a.lang === 'fr-FR') || String(a.name).localeCompare(String(b.name)))[0] || null;
-      } catch { return null; }
-    }
-
-    preview(category) {
-      const restorePause = this.previewActive ? this.previewRestorePause : this.suspended;
-      this.previewRestorePause = restorePause;
-      this.previewActive = true;
-      const token = ++this.previewToken;
-      this.suspended = false;
-      if (!this.ensure()) { this.suspended = restorePause; this.previewActive = false; return false; }
-      if (category === 'voice') this.voice('Je tiens la lumière.');
-      else this.tone(category === 'ambience' ? 96 : 486, .4, 'sine', .12, 0, category);
-      setTimeout(() => {
-        if (this.previewToken !== token) return;
-        this.previewActive = false;
-        if (restorePause) this.suspend(true);
-      }, category === 'voice' ? 2600 : 650);
-      return true;
-    }
-
-    tone(frequency = 180, duration = .16, type = 'sine', volume = .12, pan = 0, category = 'effects') {
-      if (!this.ensure()) return;
-      const oscillator = this.ctx.createOscillator();
-      const gain = this.ctx.createGain();
-      const now = this.ctx.currentTime;
-      oscillator.type = type;
-      oscillator.frequency.setValueAtTime(Math.max(20, frequency), now);
-      oscillator.frequency.exponentialRampToValueAtTime(Math.max(24, frequency * .66), now + duration);
-      gain.gain.setValueAtTime(Math.max(.001, volume), now);
-      gain.gain.exponentialRampToValueAtTime(.001, now + duration);
-      oscillator.connect(gain);
-      if (this.ctx.createStereoPanner) {
-        const panner = this.ctx.createStereoPanner();
-        panner.pan.value = clamp(pan, -1, 1);
-        gain.connect(panner).connect(this.buses[category] || this.buses.effects);
-      } else gain.connect(this.buses[category] || this.buses.effects);
-      oscillator.start(now);
-      oscillator.stop(now + duration);
-    }
-
-    // Note tenue, sans glissement : berceuse et phrases du temple.
-    pluck(frequency, duration, volume) {
-      if (!this.ensure()) return;
-      const now = this.ctx.currentTime, oscillator = this.ctx.createOscillator(), gain = this.ctx.createGain();
-      oscillator.type = 'triangle';
-      oscillator.frequency.value = frequency;
-      gain.gain.setValueAtTime(volume, now);
-      gain.gain.exponentialRampToValueAtTime(.0005, now + duration);
-      oscillator.connect(gain).connect(this.buses.ambience);
-      oscillator.start(now);
-      oscillator.stop(now + duration);
-    }
-
-    noise(duration = .2, volume = .1, pan = 0, category = 'effects') {
-      if (!this.ensure()) return;
-      const size = Math.ceil(this.ctx.sampleRate * duration);
-      const buffer = this.ctx.createBuffer(1, size, this.ctx.sampleRate);
-      const channel = buffer.getChannelData(0);
-      for (let index = 0; index < size; index++) channel[index] = (Math.random() * 2 - 1) * (1 - index / size);
-      const source = this.ctx.createBufferSource();
-      const gain = this.ctx.createGain();
-      source.buffer = buffer;
-      gain.gain.value = volume;
-      source.connect(gain);
-      if (this.ctx.createStereoPanner) {
-        const panner = this.ctx.createStereoPanner();
-        panner.pan.value = clamp(pan, -1, 1);
-        gain.connect(panner).connect(this.buses[category] || this.buses.effects);
-      } else gain.connect(this.buses[category] || this.buses.effects);
-      source.start();
-    }
-
-    // Deux boucles de bruit filtré : souffle du vent (grave) et pluie (aigu).
-    setWeather(weather, exposure) {
-      if (!this.ctx?.createBiquadFilter) return;
-      if (!this.weatherLayers) {
-        const size = this.ctx.sampleRate * 3, buffer = this.ctx.createBuffer(1, size, this.ctx.sampleRate), channel = buffer.getChannelData(0);
-        for (let index = 0; index < size; index++) channel[index] = Math.random() * 2 - 1;
-        const layer = (type, frequency) => {
-          const source = this.ctx.createBufferSource(), filter = this.ctx.createBiquadFilter(), gain = this.ctx.createGain();
-          source.buffer = buffer; source.loop = true;
-          filter.type = type; filter.frequency.value = frequency; gain.gain.value = 0;
-          source.connect(filter).connect(gain).connect(this.buses.ambience);
-          source.start();
-          return { filter, gain };
-        };
-        this.weatherLayers = { wind: layer('bandpass', 260), rain: layer('highpass', 1900) };
-      }
-      const now = this.ctx.currentTime, { wind, rain } = this.weatherLayers;
-      const gust = .7 + .3 * Math.sin(now * .53) * Math.sin(now * .31 + 1);
-      wind.gain.gain.setTargetAtTime(weather.wind * exposure * gust * .20, now, .4);
-      wind.filter.frequency.setTargetAtTime(170 + weather.wind * gust * 330, now, .5);
-      rain.gain.gain.setTargetAtTime(weather.rain * exposure * .13, now, .4);
-    }
-
-    thunder(strength) {
-      if (!this.ctx?.createBiquadFilter) return;
-      const duration = 3.4, size = Math.ceil(this.ctx.sampleRate * duration), buffer = this.ctx.createBuffer(1, size, this.ctx.sampleRate), channel = buffer.getChannelData(0);
-      for (let index = 0; index < size; index++) {
-        const time = index / this.ctx.sampleRate;
-        channel[index] = (Math.random() * 2 - 1) * Math.min(1, time * 14) * Math.exp(-time * 1.35) * (.65 + .35 * Math.sin(time * 11 + Math.sin(time * 5) * 2));
-      }
-      const source = this.ctx.createBufferSource(), filter = this.ctx.createBiquadFilter(), gain = this.ctx.createGain();
-      source.buffer = buffer; filter.type = 'lowpass'; filter.frequency.value = 150 + strength * 260; gain.gain.value = clamp(strength, .1, 1) * .9;
-      source.connect(filter).connect(gain).connect(this.buses.ambience);
-      source.start();
-    }
-
-    step(running, wading = false) {
-      if (wading) {
-        this.noise(.26, running ? .085 : .055, Math.random() * .4 - .2);
-        this.tone(running ? 420 : 330, .11, 'sine', .022, Math.random() * .3 - .15);
-        return;
-      }
-      this.tone(running ? 88 : 72, .055, 'triangle', running ? .045 : .026, Math.random() * .3 - .15);
-      this.noise(.035, running ? .028 : .014);
-    }
-
-    voice(text, altered = false) {
-      const options = this.profile.options;
-      if (this.suspended || !options.voices || options.volume <= 0 || options.voiceVolume <= 0) {
-        if (this.voiceActive) this.cancelSpeech();
-        return false;
-      }
-      // A newer request supersedes an older utterance even if its local voice
-      // disappeared between calls and it must immediately fall back to text.
-      this.cancelSpeech();
-      const localVoice = this.localVoice();
-      if (!localVoice || typeof window.SpeechSynthesisUtterance !== 'function') {
-        this.onVoiceFallback?.(text);
-        return false;
-      }
-      const token = this.voiceToken;
-      const utterance = new window.SpeechSynthesisUtterance(text);
-      utterance.voice = localVoice;
-      utterance.lang = localVoice.lang;
-      utterance.rate = altered ? .68 : .82;
-      utterance.pitch = altered ? .42 : .75;
-      utterance.volume = options.volume * finite(options.voiceVolume, 1) * .62;
-      let failed = false;
-      const fallback = () => {
-        if (!failed && token === this.voiceToken && !this.suspended) {
-          failed = true;
-          this.voiceActive = false;
-          this.onVoiceFallback?.(text);
-        }
-      };
-      utterance.onerror = event => { if (!['canceled', 'interrupted'].includes(event.error)) fallback(); };
-      utterance.onend = () => { if (token === this.voiceToken) this.voiceActive = false; };
-      try {
-        this.voiceActive = true;
-        window.speechSynthesis.speak(utterance);
-        return true;
-      } catch { fallback(); return false; }
-    }
-
-    // La manivelle dit l'état d'Aziz : elle ralentit, se tait, puis la berceuse prend sa place.
-    updateAziz(time, tension, wake, nod) {
-      if (nod !== 'asleep' && time >= this.nextCrank) {
-        this.tone(nod === 'drowsy' ? 118 : 164, .045, 'square', .05, .15, 'ambience');
-        this.noise(.03, .05, .15, 'ambience');
-        this.nextCrank = time + (nod === 'drowsy' ? .95 : .36 + (100 - wake) * .0028);
-      }
-      if (nod !== 'awake') {
-        if (this.lastNod === 'awake') { this.noteIndex = 0; this.nextNote = time; }
-        this.lastNod = nod;
-        if (time < this.nextNote) return;
-        const lullaby = [293.7, 349.2, 329.6, 293.7, 233.1, 277.2, 293.7, 0];
-        const note = lullaby[this.noteIndex++ % lullaby.length];
-        if (note) this.pluck(note, 1.5, .11);
-        if (nod === 'asleep' && this.noteIndex % 4 === 0) this.noise(.9, .05, .15, 'ambience');
-        this.nextNote = time + .62;
-      } else {
-        // Réveil : la mélodie s'interrompt net, comme le dit l'archive « La berceuse sans bouche ».
-        if (this.lastNod !== 'awake') { this.noteIndex = 0; this.nextNote = time + 9; }
-        if (time >= this.nextNote && tension < .5) {
-          const scale = [110, 116.5, 138.6, 146.8, 164.8, 174.6, 196, 220];
-          this.noteIndex = clamp(this.noteIndex + Math.floor(Math.random() * 5) - 2, 0, scale.length - 1);
-          this.pluck(scale[this.noteIndex], 3.2, .075);
-          this.nextNote = time + (Math.random() < .3 ? 11 + Math.random() * 8 : .7 + Math.random() * .8);
-        }
-      }
-      this.lastNod = nod;
-    }
-
-    update(time, tension, wake, corruption, nod = 'awake') {
-      if (!this.ctx || !this.master) return;
-      this.applyMix();
-      this.updateAziz(time, tension, wake, nod);
-      this.drone.gain.gain.value = .018 + tension * .058 + (100 - wake) / 4300 + corruption / 6000;
-      if (time > this.nextBeat && tension > .26) {
-        this.tone(48 + tension * 14, .095, 'sine', .045 + tension * .075, 0, 'ambience');
-        this.nextBeat = time + .96 - tension * .5;
-      }
-      if (time > this.nextCreak && tension > .44) {
-        this.tone(112 + Math.random() * 60, .42, 'sawtooth', .018, 0, 'ambience');
-        this.nextCreak = time + 5 + Math.random() * 7;
-      }
-    }
-
-    suspend(suspended) {
-      this.suspended = suspended;
-      this.previewToken++;
-      this.previewActive = false;
-      if (suspended) this.cancelSpeech();
-      if (!this.ctx) return;
-      const action = suspended ? this.ctx.suspend() : this.ctx.resume();
-      action?.catch?.(() => {});
-    }
-
-    resetTimeline() {
-      this.nextBeat = 0;
-      this.nextCreak = 0;
-      this.nextCrank = 0;
-      this.nextNote = 0;
-      this.noteIndex = 0;
-      this.lastNod = 'awake';
-      this.cancelSpeech();
-    }
-  }
-
-  class Input {
-    constructor(canvas, getGame, getProfile = () => getGame()?.profile) {
-      this.canvas = canvas;
-      this.getGame = getGame;
-      this.getProfile = getProfile;
-      this.keys = new Set();
-      this.pressed = new Set();
-      this.gamepadHeld = new Map();
-      this.turn = 0;
-      this.look = 0;
-      this.touchX = 0;
-      this.touchY = 0;
-      this.touchSprintActive = false;
-      this.touchSprintPointers = new Set();
-      this.lastDevice = 'keyboard';
-      this.touchEnabled = matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
-      addEventListener('keydown', event => {
-        if (event.repeat) return;
-        this.setDevice('keyboard');
-        if (this.getGame()?.mode !== 'playing' || event.target?.matches?.('input, select, textarea')) return;
-        if (event.ctrlKey || event.metaKey || event.altKey) return;
-        if (!this.keys.has(event.code)) this.pressed.add(event.code);
-        this.keys.add(event.code);
-        if (Object.keys(ACTIONS).some(action => actionCodes(this.getProfile(), action).includes(event.code))) event.preventDefault();
-      });
-      addEventListener('keyup', event => this.keys.delete(event.code));
-      addEventListener('blur', () => {
-        this.reset();
-        if (this.getGame()?.mode === 'playing') this.getGame().togglePause();
-      });
-      addEventListener('mousemove', event => {
-        if (document.pointerLockElement === this.canvas && (event.movementX || event.movementY)) {
-          this.turn += (event.movementX || 0) * .0025;
-          this.look -= (event.movementY || 0) * .0025;
-          this.setDevice('mouse');
-        }
-      });
-      addEventListener('pointerdown', event => this.setDevice(event.pointerType === 'touch' ? 'touch' : 'mouse'));
-      this.canvas.addEventListener('pointerdown', event => {
-        const game = this.getGame();
-        if (game?.mode !== 'playing' || event.pointerType === 'touch') return;
-        if (event.button === 0) {
-          if (document.pointerLockElement === this.canvas) this.pressed.add('Mouse0');
-          else {
-            try { this.canvas.requestPointerLock?.()?.catch?.(() => {}); } catch { /* Le clavier reste disponible. */ }
-          }
-        }
-        if (event.button === 2) this.pressed.add('Mouse2');
-        this.setDevice('mouse');
-      });
-      this.bindTouch();
-    }
-
-    bindTouch() {
-      const stick = $('#touch-stick');
-      const knob = stick.querySelector('i');
-      let active = null;
-      let center = { x: 0, y: 0 };
-      let radius = 45;
-      const move = event => {
-        if (active === null) return;
-        const point = [...(event.changedTouches || [])].find(touch => touch.identifier === active);
-        if (!point) return;
-        let dx = point.clientX - center.x;
-        let dy = point.clientY - center.y;
-        const distance = Math.hypot(dx, dy) || 1;
-        const magnitude = Math.min(radius, distance);
-        dx = dx / distance * magnitude;
-        dy = dy / distance * magnitude;
-        knob.style.transform = `translate(${dx}px,${dy}px)`;
-        this.touchX = dx / radius;
-        this.touchY = dy / radius;
-        this.setDevice('touch');
-      };
-      const start = event => {
-        if (active !== null || this.getGame()?.mode !== 'playing') return;
-        const point = event.changedTouches[0];
-        if (!point) return;
-        active = point.identifier;
-        const rect = stick.getBoundingClientRect();
-        radius = Math.max(20, rect.width * .32);
-        center = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
-        move(event);
-        event.preventDefault();
-      };
-      const end = event => {
-        if (event.changedTouches && ![...event.changedTouches].some(touch => touch.identifier === active)) return;
-        active = null;
-        this.touchX = 0;
-        this.touchY = 0;
-        knob.style.transform = '';
-        event.preventDefault();
-      };
-      stick.addEventListener('touchstart', start, { passive: false });
-      stick.addEventListener('touchmove', move, { passive: false });
-      stick.addEventListener('touchend', end, { passive: false });
-      stick.addEventListener('touchcancel', end, { passive: false });
-      $$('#touch-controls button').forEach(button => button.addEventListener('pointerdown', event => {
-        if (this.getGame()?.mode !== 'playing') return;
-        if (button.dataset.action === 'run') {
-          if (this.getProfile()?.options.touchSprint === 'hold') {
-            this.touchSprintPointers.add(event.pointerId);
-            this.touchSprintActive = true;
-            button.setPointerCapture?.(event.pointerId);
-          } else this.touchSprintActive = !this.touchSprintActive;
-          this.updateSprintButton();
-        } else this.pressed.add(`Touch:${button.dataset.action}`);
-        this.setDevice('touch');
-        event.preventDefault();
-      }));
-      const releaseSprint = event => {
-        if (!this.touchSprintPointers.delete(event.pointerId)) return;
-        this.touchSprintActive = this.touchSprintPointers.size > 0;
-        this.updateSprintButton();
-      };
-      addEventListener('pointerup', releaseSprint);
-      addEventListener('pointercancel', releaseSprint);
-      let lookId = null;
-      let lastX = 0;
-      let lastY = 0;
-      this.canvas.addEventListener('touchstart', event => {
-        if (lookId !== null || this.getGame()?.mode !== 'playing') return;
-        const touch = [...event.changedTouches][0];
-        if (touch) {
-          lookId = touch.identifier;
-          lastX = touch.clientX;
-          lastY = touch.clientY || 0;
-        }
-      }, { passive: true });
-      this.canvas.addEventListener('touchmove', event => {
-        const touch = [...event.changedTouches].find(item => item.identifier === lookId);
-        if (touch) {
-          this.turn += (touch.clientX - lastX) * .009;
-          this.look -= ((touch.clientY || 0) - lastY) * .006;
-          lastX = touch.clientX;
-          lastY = touch.clientY || 0;
-          this.setDevice('touch');
-        }
-      }, { passive: true });
-      const clearLook = event => {
-        if ([...event.changedTouches].some(item => item.identifier === lookId)) lookId = null;
-      };
-      this.canvas.addEventListener('touchend', clearLook, { passive: true });
-      this.canvas.addEventListener('touchcancel', clearLook, { passive: true });
-      this.resetTouch = () => { active = null; lookId = null; knob.style.transform = ''; };
-    }
-
-    setDevice(device) {
-      if (this.lastDevice === device) return;
-      this.lastDevice = device;
-      this.onDeviceChange?.();
-    }
-
-    observeGamepad(pad) {
-      if (!pad) { this.gamepadObservation = null; return; }
-      const previous = this.gamepadObservation;
-      const active = pad.buttons.some((button, index) => button.pressed && !previous?.buttons[index]) ||
-        pad.axes.some((axis, index) => Math.abs(axis) > .18 && Math.abs(axis - (previous?.axes[index] || 0)) > .04);
-      this.gamepadObservation = { buttons: pad.buttons.map(button => button.pressed), axes: [...pad.axes] };
-      if (active) this.setDevice('gamepad');
-    }
-
-    updateSprintButton() {
-      const button = $('#touch-controls [data-action="run"]');
-      button?.setAttribute?.('aria-pressed', String(this.touchSprintActive));
-      if (button) button.textContent = this.touchSprintActive ? 'COURSE ✓' : 'COURIR';
-    }
-
-    down(...codes) {
-      return codes.some(code => this.keys.has(code));
-    }
-
-    reset() {
-      this.keys.clear();
-      this.pressed.clear();
-      this.turn = 0;
-      this.look = 0;
-      this.touchX = 0;
-      this.touchY = 0;
-      this.touchSprintActive = false;
-      this.touchSprintPointers?.clear();
-      this.resetTouch?.();
-      this.updateSprintButton();
-      const knob = $('#touch-stick i');
-      if (knob) knob.style.transform = '';
-      const pad = connectedGamepad();
-      this.gamepadHeld.clear();
-      for (const index of [0, 1, 2, 3, 4, 8, 9]) this.gamepadHeld.set(index, pad?.buttons[index]?.pressed === true);
-    }
-
-    take(...codes) {
-      const hit = codes.some(code => this.pressed.has(code));
-      codes.forEach(code => this.pressed.delete(code));
-      return hit;
-    }
-
-    pollGamepad() {
-      const gamepad = connectedGamepad();
-      this.observeGamepad(gamepad);
-      if (!gamepad) {
-        this.gamepadHeld.clear();
-        return { moveX: 0, moveY: 0, turn: 0, look: 0, run: false };
-      }
-      const mapping = new Map([[0, 'Pad:interact'], [1, 'Pad:signal'], [2, 'Pad:call'], [3, 'Pad:flash'], [4, 'Pad:lamp'], [8, 'Pad:journal'], [9, 'Pad:pause']]);
-      for (const [index, code] of mapping) {
-        const held = gamepad.buttons[index]?.pressed === true;
-        if (held && !this.gamepadHeld.get(index) && this.getGame()?.mode === 'playing') this.pressed.add(code);
-        this.gamepadHeld.set(index, held);
-      }
-      return {
-        moveX: Math.abs(gamepad.axes[0] || 0) > .18 ? gamepad.axes[0] : 0,
-        moveY: Math.abs(gamepad.axes[1] || 0) > .18 ? gamepad.axes[1] : 0,
-        turn: Math.abs(gamepad.axes[2] || 0) > .18 ? gamepad.axes[2] : 0,
-        look: Math.abs(gamepad.axes[3] || 0) > .18 ? -gamepad.axes[3] : 0,
-        run: gamepad.buttons[10]?.pressed === true
-      };
-    }
-
-    endFrame() {
-      this.pressed.clear();
-      this.turn = 0;
-      this.look = 0;
-    }
-  }
+  // Rappels vers les menus, remplis par interface.js.
+  const ui = { syncModalState() {}, updateContinueButton() {}, openPanel() {}, closePanel() {} };
 
   class Game {
     constructor(canvas, storage, profile, input, audio) {
@@ -1281,8 +303,8 @@
     save(silent = false) {
       if (!this.level) return;
       this.storage.save(this.snapshot());
-      updateContinueButton();
-      if (!silent) this.say('Point de contrôle enregistré.', 2);
+      ui.updateContinueButton();
+      if (!silent) this.say(Texts.pointDeControleEnregistre, 2);
     }
 
     resize(force = false) {
@@ -1401,7 +423,7 @@
       if (this.input.take(...actionCodes(this.profile, 'signal'))) this.signalAziz();
       if (this.input.take(...actionCodes(this.profile, 'flash'))) this.flash();
       if (this.input.take(...actionCodes(this.profile, 'lamp'))) {
-        if (this.player.battery <= 0) this.say('La lampe n’a plus d’huile.', 1.6);
+        if (this.player.battery <= 0) this.say(Texts.laLampePlusHuile, 1.6);
         else {
           this.player.lampOn = !this.player.lampOn;
           this.audio.tone(118, .08, 'square', .045);
@@ -1491,7 +513,7 @@
     interact() {
       const object = this.nearestObject();
       if (!object) {
-        this.say('Rien ne répond.', 1.2);
+        this.say(Texts.rienNeRepond, 1.2);
         return;
       }
       this.audio.tone(326, .12, 'triangle', .07);
@@ -1504,26 +526,26 @@
         this.completedIds.add(object.id);
         this.profile.archives = [...new Set([...this.profile.archives, object.archive.id])];
         this.storage.saveProfile(this.profile);
-        this.say(`ARCHIVE — ${object.archive.title}: ${object.archive.text}`, 7, true);
+        this.say(Texts.archive(object.archive.title, object.archive.text), 7, true);
         this.unlock('archiviste', this.profile.archives.length === 18);
         this.director.grace = Math.max(this.director.grace, 5);
       } else if (object.type === 'oil') {
-        if (this.player.battery >= 100) { this.say('La réserve d’huile est pleine. Le bidon reste ici.', 2); return; }
+        if (this.player.battery >= 100) { this.say(Texts.laReserveHuileEstPleine, 2); return; }
         object.done = true;
         this.completedIds.add(object.id);
         const gain = 34 * Data.DIFFICULTIES[this.profile.difficulty].resourceGain;
         this.player.battery = clamp(this.player.battery + gain, 0, 100);
-        this.say(`Huile récupérée · lampe ${Math.ceil(this.player.battery)}%`, 1.8);
+        this.say(Texts.huileRecupereeLampe(Math.ceil(this.player.battery)), 1.8);
       } else if (object.type === 'flash') {
-        if (this.player.flashes >= 6) { this.say('Vous portez déjà six plaques. Celle-ci reste ici.', 2); return; }
+        if (this.player.flashes >= 6) { this.say(Texts.vousPortezDejaSixPlaques, 2); return; }
         object.done = true;
         this.completedIds.add(object.id);
         const recovered = Math.random() <= Data.DIFFICULTIES[this.profile.difficulty].resourceGain;
         if (recovered) this.player.flashes = Math.min(6, this.player.flashes + 1);
-        this.say(recovered ? 'Plaque de magnésium récupérée.' : 'Plaque humide · aucune charge exploitable.', 1.8);
+        this.say(recovered ? Texts.plaqueDeMagnesiumRecuperee : Texts.plaqueHumideAucuneChargeExploitable, 1.8);
       } else if (object.type === 'bell') {
         if (object.used) {
-          this.say('La cloche est fendue. Elle ne sonnera plus.', 1.8);
+          this.say(Texts.laClocheEstFendueElle, 1.8);
           return;
         }
         object.used = true;
@@ -1533,18 +555,18 @@
         this.aziz.sync = clamp(this.aziz.sync + 7, 0, 100);
         this.stats.revives++;
         this.unlock('veille', this.stats.revives >= 3);
-        this.say('La cloche solaire ramène Aziz à la manivelle.', 2.8, true);
+        this.say(Texts.laClocheSolaireRameneAziz, 2.8, true);
         this.audio.tone(654, .8, 'sine', .17);
         this.emitNoise(8.5, 1.5);
       } else if (object.type === 'inscription') {
         object.done = true;
         this.completedIds.add(object.id);
         this.recordDiscovery(object);
-        this.say(`RELEVÉ DE TERRAIN — « ${object.text} »`, 5, true);
+        this.say(Texts.releveDeTerrain(object.text), 5, true);
       } else if (object.type === 'door') {
         if (!this.objectiveComplete) {
           const hint = Data.DIFFICULTIES[this.profile.difficulty].hints ? ` ${this.level.hint}` : '';
-          this.say(`Le seuil reste scellé.${hint}`, 3.2);
+          this.say(Texts.leSeuilResteScelle(hint), 3.2);
           return;
         }
         if (!object.used) {
@@ -1555,9 +577,9 @@
           this.player.calm = clamp(this.player.calm + 35, 0, 100);
           this.checkpoint = this.snapshot();
           this.save(true);
-          this.say('Seuil sécurisé · nouveau point de contrôle.', 2.6);
+          this.say(Texts.seuilSecuriseNouveauPointDe, 2.6);
           this.director.grace = 12;
-        } else this.say('Le seuil tient encore.', 1.5);
+        } else this.say(Texts.leSeuilTientEncore, 1.5);
       }
       this.save(true);
     }
@@ -1565,30 +587,30 @@
     handleObjective(object) {
       if (object.done) return;
       if (this.aziz.asleep) {
-        this.say(`Aziz dort : aucun faisceau. Appelez-le avec ${actionLabel(this.profile, this.input.lastDevice, 'call')}.`, 2.6);
+        this.say(Texts.azizDortAucunFaisceauAppelez(actionLabel(this.profile, this.input.lastDevice, 'call')), 2.6);
         return;
       }
       const access = canOperateObjective(this.level.kind, this.aziz);
       if (this.level.mechanic === 'align' && access.projector.id === 'sweep' && access.projector.online && access.projector.link >= access.rule.minLink) {
         object.revealed = true;
         this.recordDiscovery(object);
-        this.say(`${object.label}: la poussière désigne ${ORIENTATIONS[object.targetOrientation]}. Passez en Focalisé.`, 3.2, true);
+        this.say(Texts.laPoussiereDesignePassezEn(object.label, ORIENTATIONS[object.targetOrientation]), 3.2, true);
         this.save(true);
         return;
       }
       if (this.beam?.target && this.beam.target !== object.id) {
-        this.say('Le rayon d’Aziz n’arrive pas encore jusqu’ici. Suivez-le et prolongez-le.', 2.8);
+        this.say(Texts.leRayonAzizArrivePas, 2.8);
         return;
       }
       if (!access.ok) {
-        const mode = access.rule.mode === 'focus' ? 'Focalisé' : 'Balayage';
-        this.say(`Lien insuffisant: demandez à Aziz le mode ${mode} (${actionLabel(this.profile, this.input.lastDevice, 'signal')}).`, 3);
+        const mode = access.rule.mode === 'focus' ? Texts.focalise : Texts.balayage;
+        this.say(Texts.lienInsuffisantDemandezAzizLe(mode, actionLabel(this.profile, this.input.lastDevice, 'signal')), 3);
         return;
       }
       if (this.level.mechanic === 'channel') {
         object.progress = 0;
         this.ritual = { id: object.id, duration: access.rule.duration, remaining: access.rule.duration };
-        this.say('Maintenez la position. Aziz concentre le projecteur…', 2.4);
+        this.say(Texts.maintenezLaPositionAzizConcentre, 2.4);
         return;
       }
       if (this.level.mechanic === 'align') {
@@ -1600,32 +622,32 @@
         if (!this.profile.options?.reduceMotion) this.beam.swing = { object, from: object.orientation, clock: 0 };
         object.orientation = (object.orientation + 1) % 4;
         object.attempts = (object.attempts || 0) + 1;
-        if (object.orientation === object.targetOrientation) this.completeObjective(object, `${object.label} aligné sur ${ORIENTATIONS[object.orientation]}`);
+        if (object.orientation === object.targetOrientation) this.completeObjective(object, Texts.aligneSur(object.label, ORIENTATIONS[object.orientation]));
         else {
           const found = this.strayFind(object, object.orientation);
           if (found.eye) { object.revealed = true; this.recordDiscovery(object); }
-          this.say(`Rayon vers ${TOWARD[object.orientation]} : ${found.text}`, 3.2, true);
+          this.say(Texts.rayonVers(TOWARD[object.orientation], found.text), 3.2, true);
           this.save(true);
         }
         return;
       }
       if (this.level.mechanic === 'sequence') {
         const expected = this.level.sequence[this.objectiveCount];
-        if (object.sequenceSlot === expected) this.completeObjective(object, `${object.label} répond dans le bon rythme`);
+        if (object.sequenceSlot === expected) this.completeObjective(object, Texts.repondDansLeBonRythme(object.label));
         else this.resetSequence(object);
         return;
       }
       if (this.level.mechanic === 'response') {
         if (this.callCooldown > 0) {
-          this.say(`Aziz reprend son souffle · ${this.callCooldown.toFixed(1)} s avant de révéler le souvenir.`, 2);
+          this.say(Texts.azizReprendSonSouffleAvant(this.callCooldown.toFixed(1)), 2);
           return;
         }
         if (!this.isMemoryAnchored(object)) {
-          this.say('Rapprochez-vous et gardez le souvenir dans le faisceau Balayage.', 2.8, true);
+          this.say(Texts.rapprochezVousEtGardezLe, 2.8, true);
           return;
         }
         this.challenge = { type: 'memory', objectId: object.id, remaining: 5 };
-        this.say(`${object.label} apparaît. Gardez le faisceau sur lui et appelez Aziz [${actionLabel(this.profile, this.input.lastDevice, 'call')}].`, 4, true);
+        this.say(Texts.apparaitGardezLeFaisceauSur(object.label, actionLabel(this.profile, this.input.lastDevice, 'call')), 4, true);
       }
     }
 
@@ -1642,11 +664,11 @@
       this.director.grace = Math.max(this.director.grace, 4.5);
       this.director.surge = Math.max(0, this.director.surge - .18);
       const veiled = this.level.gates?.some(gate => gate.openedAt === undefined && this.beam?.legs[this.beam.chain.indexOf(object.id) + 1]?.some((point, index, leg) => index && Mechanics.segmentDistance(gate.x, gate.y, leg[index - 1], point) < .3));
-      this.say(`${message} · ${this.objectiveCount}/${this.level.target}${veiled ? ' · Une herse d’ombre cède' : ''}${object.reply && this.objectiveComplete ? ' · Le passage est ouvert.' : ''}`, Math.max(2.4, message.length / 17));
+      this.say(`${message} · ${this.objectiveCount}/${this.level.target}${veiled ? Texts.uneHerseOmbreCede : ''}${object.reply && this.objectiveComplete ? Texts.lePassageEstOuvert : ''}`, Math.max(2.4, message.length / 17));
       if (this.beam) this.audio.tone(392 + this.objectiveCount * 49, .9, 'sine', .12);
       // Le dernier souvenir garde son texte : l'annonce de sortie s'y ajoute.
       if (this.objectiveComplete && !object.reply) {
-        this.say(this.level.finale ? 'Les quatre contre-jours convergent. Attirez le Pharaon dans le rayon : son ombre s’y ouvre.' : 'Le rayon atteint la porte. Le passage est ouvert.', 4, true);
+        this.say(this.level.finale ? Texts.lesQuatreContreJoursConvergent : Texts.leRayonAtteintLaPorte, 4, true);
       }
       // Chaque contre-jour fait vaciller le souverain, où qu'il soit.
       if (this.level.finale) for (const enemy of this.level.enemies) if (enemy.type === 'pharaoh' && enemy.alive) enemy.stun = Math.max(enemy.stun || 0, 2.5);
@@ -1669,7 +691,7 @@
       this.objectiveComplete = false;
       this.emitNoise(11, 1.6, object.x, object.y);
       this.audio.noise(.42, .2);
-      this.say('Mauvais ordre. Le temple efface la séquence.', 3, true);
+      this.say(Texts.mauvaisOrdreLeTempleEfface, 3, true);
       this.save(true);
     }
 
@@ -1686,18 +708,18 @@
         if (object) object.progress = 0;
         this.ritual = null;
         meter.classList.remove('visible');
-        this.say('Le faisceau s’est rompu. Reprenez la position.', 2);
+        this.say(Texts.leFaisceauEstRompuReprenez, 2);
         return;
       }
       object.progress = clamp((object.progress || 0) + dt / this.ritual.duration, 0, 1);
       this.ritual.remaining = Math.max(0, this.ritual.remaining - dt);
       $('#ritual-meter').value = object.progress * 100;
-      $('#ritual-label').textContent = `FOCALISATION ${Math.ceil(object.progress * 100)}%`;
+      $('#ritual-label').textContent = Texts.focalisation(Math.ceil(object.progress * 100));
       meter.classList.add('visible');
       if (object.progress >= 1) {
         this.ritual = null;
         meter.classList.remove('visible');
-        this.completeObjective(object, `${object.label} chargé par Aziz`);
+        this.completeObjective(object, Texts.chargeParAziz(object.label));
       }
     }
 
@@ -1716,7 +738,7 @@
       if (!this.challenge) return;
       if (this.challenge.type === 'memory' && !this.isMemoryAnchored(this.level.objects.find(item => item.id === this.challenge.objectId))) {
         this.challenge = null;
-        this.say('Le souvenir a quitté le faisceau. Rapprochez-vous pour le révéler à nouveau.', 3, true);
+        this.say(Texts.leSouvenirQuitteLeFaisceau, 3, true);
         return;
       }
       this.challenge.remaining -= dt;
@@ -1724,9 +746,9 @@
       if (this.challenge.type === 'memory') {
         this.aziz.trust = clamp(this.aziz.trust - 3, 0, 100);
         this.aziz.corruption = clamp(this.aziz.corruption + 4, 0, 100);
-        this.say('Le souvenir se referme avec une voix qui n’est pas la sienne.', 3, true);
+        this.say(Texts.leSouvenirSeRefermeAvec, 3, true);
       } else {
-        this.say('Vous gardez le silence. La fausse voix s’éteint sans réponse.', 3, true);
+        this.say(Texts.vousGardezLeSilenceLa, 3, true);
       }
       this.challenge = null;
     }
@@ -1736,11 +758,11 @@
       const { points, gate } = Mechanics.strayBeam(this.level, this.beam.relays, mirror, heading);
       const path = [mirror, ...points], touched = item => path.some((point, index) => index && Mechanics.segmentDistance(item.x, item.y, path[index - 1], point) < .6);
       const enemy = this.level.enemies.find(item => item.alive && touched(item));
-      if (enemy) return { enemy, text: `il brûle ${Data.THREATS[enemy.type].name}.` };
+      if (enemy) return { enemy, text: Texts.ilBrule(Data.THREATS[enemy.type].name) };
       const object = this.level.objects.find(item => item !== mirror && !item.done && touched(item));
-      if (object) return { text: `il éclaire ${object.label}, puis se perd.` };
-      if (gate) return { text: 'une herse d’ombre l’arrête. Il lui faut le bon chemin.' };
-      return { eye: true, text: `sur le mur, un œil gravé s’allume. Il regarde ${TOWARD[mirror.targetOrientation]}.` };
+      if (object) return { text: Texts.ilEclairePuisSePerd(object.label) };
+      if (gate) return { text: Texts.uneHerseOmbreArreteIl };
+      return { eye: true, text: Texts.surLeMurUnOeil(TOWARD[mirror.targetOrientation]) };
     }
 
     // Près d'un conduit, on entend sa pierre ; près de la margelle, on lit l'ordre des anneaux.
@@ -1749,7 +771,7 @@
       const { x, y } = this.player, well = this.level.decor.find(item => item.type === 'well');
       if (well && !this.wellRead && !this.challenge && Math.hypot(well.x - x, well.y - y) < 2.7) {
         this.wellRead = true;
-        this.say('LE PUITS — Trois bouches de cuivre : un anneau sous le disque, deux sous la plume, trois sous les lèvres closes. Chacune souffle dans son conduit.', 6.5, true);
+        this.say(Texts.lePuitsTroisBouchesDe, 6.5, true);
       }
       if (this.elapsed < finite(this.nextVoice, 0)) return;
       const heard = this.conduitNear(3);
@@ -1852,12 +874,12 @@
       this.profile.notebook.push(id);
       this.storage.saveProfile(this.profile);
       const { name, lesson } = Data.THREATS[type];
-      if (!this.challenge) this.say(Data.DIFFICULTIES[this.profile.difficulty].hints ? `${name} — ${lesson}` : `${name} · consigné au journal.`, 5, true);
+      if (!this.challenge) this.say(Data.DIFFICULTIES[this.profile.difficulty].hints ? `${name} — ${lesson}` : Texts.consigneAuJournal(name), 5, true);
     }
 
     bearing(enemy) {
       const relative = angleDelta(this.player.a, Math.atan2(enemy.y - this.player.y, enemy.x - this.player.x));
-      return Math.abs(relative) > 2.45 ? 'DERRIÈRE' : relative < -.4 ? 'À GAUCHE' : relative > .4 ? 'À DROITE' : 'DEVANT';
+      return Math.abs(relative) > 2.45 ? Texts.derriere : relative < -.4 ? Texts.gauche : relative > .4 ? Texts.droite : Texts.devant;
     }
 
     beamByDistance() {
@@ -1892,12 +914,12 @@
           Object.assign(nod, { state: 'asleep', time: 0 });
           aziz.asleep = true;
           this.audio.tone(92, .9, 'sawtooth', .07);
-          this.say(`« ${Data.SLEEP.murmurs[this.chapterIndex]} »`, 3.4, 'speech');
+          this.say(Texts.citation(Data.SLEEP.murmurs[this.chapterIndex]), 3.4, 'speech');
         }
       } else if (aziz.wake > 0 && nod.time >= 9 * difficulty.wake) {
         // Il finit par se réveiller seul : aucune partie ne reste bloquée dans le noir.
         aziz.trust = clamp(aziz.trust - 2, 0, 100);
-        this.rouseAziz(12, `« ${Data.SLEEP.alone} »`, false);
+        this.rouseAziz(12, Texts.citation(Data.SLEEP.alone), false);
       }
     }
 
@@ -1920,7 +942,7 @@
     callAziz() {
       this.clearInactiveVeilChallenge();
       if (this.callCooldown > 0) {
-        this.say(`Aziz reprend son souffle · ${this.callCooldown.toFixed(1)} s`, 1.2);
+        this.say(Texts.azizReprendSonSouffle(this.callCooldown.toFixed(1)), 1.2);
         return;
       }
       this.callCooldown = 5.2;
@@ -1939,9 +961,9 @@
             this.aziz.corruption = clamp(this.aziz.corruption - 2, 0, 100);
           }
           if (this.nod.state !== 'awake') this.rouseAziz(0, '', true);
-          this.completeObjective(object, `« ${object.reply} » — ${object.text}`);
+          this.completeObjective(object, Texts.citationSignee(object.reply, object.text));
           this.audio.voice(object.reply);
-        } else this.say('Le souvenir a quitté le faisceau. Révélez-le à nouveau avant d’appeler.', 3, true);
+        } else this.say(Texts.leSouvenirQuitteLeFaisceau2, 3, true);
         return;
       }
       if (this.challenge?.type === 'veil') {
@@ -1949,7 +971,7 @@
         this.aziz.trust = clamp(this.aziz.trust - 6, 0, 100);
         this.aziz.corruption = clamp(this.aziz.corruption + 6, 0, 100);
         this.director.surge = 1;
-        this.say('Vous avez répondu au faux Aziz. Le lien vacille.', 3, true);
+        this.say(Texts.vousAvezReponduAuFaux, 3, true);
         return;
       }
       if (this.nod.state !== 'awake') {
@@ -1961,7 +983,7 @@
           this.stats.revives++;
           this.unlock('veille', this.stats.revives >= 3);
         }
-        this.rouseAziz(asleep ? 24 : 16, `« Aziz ! La lumière ! » — « ${reply} »`, asleep);
+        this.rouseAziz(asleep ? 24 : 16, Texts.azizLaLumiere(reply), asleep);
         this.audio.voice(reply, this.aziz.corruption >= 60);
         this.audio.noise(.18, .11);
         return;
@@ -1971,10 +993,10 @@
       this.aziz.trust = clamp(this.aziz.trust + cost, 0, 100);
       this.aziz.sync = clamp(this.aziz.sync - 1.5, 0, 100);
       const altered = this.aziz.corruption >= 60;
-      const line = altered ? '« Je suis là… ouvre le contre-jour. »' :
-        rested ? '« Je tiens. Laisse-moi écouter le puits. »' :
-        this.aziz.trust >= 68 ? '« Je te vois. Garde le rythme, je tiens la lumière. »' :
-        '« Je suis là… la manivelle résiste. »';
+      const line = altered ? Texts.jeSuisLaOuvreLe :
+        rested ? Texts.jeTiensLaisseMoiEcouter :
+        this.aziz.trust >= 68 ? Texts.jeTeVoisGardeLe :
+        Texts.jeSuisLaLaManivelle;
       this.replyUntil = this.elapsed + 2.8;
       this.say(line, 2.8, 'speech');
       this.audio.voice(line.replace(/[«»]/g, ''), altered);
@@ -1986,7 +1008,7 @@
       if (this.signalCooldown > 0) {
         this.aziz.sync = clamp(this.aziz.sync - 3, 0, 100);
         this.aziz.trust = clamp(this.aziz.trust - .55, 0, 100);
-        this.say('Signal brouillé — laissez le silence revenir.', 1.5);
+        this.say(Texts.signalBrouilleLaissezLeSilence, 1.5);
         return;
       }
       this.signalCooldown = .72;
@@ -2007,12 +1029,12 @@
           this.aziz.trust = clamp(this.aziz.trust + 3, 0, 100);
           this.aziz.sync = clamp(this.aziz.sync + 9, 0, 100);
         }
-        this.say('Contre-signal reconnu. La fausse voix recule.', 2.8, true);
+        this.say(Texts.contreSignalReconnuLaFausse, 2.8, true);
         this.audio.tone(512, .28, 'sine', .12);
         return;
       }
       if (this.aziz.asleep) {
-        this.say('Le signal se perd : personne ne tourne la manivelle. Appelez Aziz.', 2.4);
+        this.say(Texts.leSignalSePerdPersonne, 2.4);
         return;
       }
       if (inRhythm) {
@@ -2026,11 +1048,11 @@
       const compromised = this.aziz.corruption > 66 && Math.random() < (this.aziz.corruption - 60) / 180;
       if (compromised) {
         this.aziz.sync = clamp(this.aziz.sync - 8, 0, 100);
-        this.say('Le projecteur répond avant Aziz. Quelque chose connaît le code.', 3, true);
+        this.say(Texts.leProjecteurRepondAvantAziz, 3, true);
       } else {
         this.aziz.mode = nextProjectorMode(this.aziz.mode);
         const mode = Mechanics.PROJECTOR_MODES[this.aziz.mode];
-        this.say(`Soleil — Silence — Soleil · projecteur: ${mode.label}`, 2.1);
+        this.say(Texts.soleilSilenceSoleilProjecteur(mode.label), 2.1);
       }
       this.unlock('premiere_lumiere', true);
       this.unlock('miroir', this.stats.signals >= 10);
@@ -2040,7 +1062,7 @@
 
     flash() {
       if (this.player.flashes <= 0) {
-        this.say('Plus de magnésium.', 1.5);
+        this.say(Texts.plusDeMagnesium, 1.5);
         return;
       }
       this.player.flashes--;
@@ -2074,8 +1096,8 @@
           this.stats.revives++;
           this.unlock('veille', this.stats.revives >= 3);
         }
-        this.rouseAziz(16, '« J’ai vu ton éclair ! Je tourne, je tourne. »', true);
-      } else this.say(surge ? 'FLASH DANS LE RAYON · L’ÉCLAIR COURT JUSQU’AU MUR' : 'FLASH AU MAGNÉSIUM', surge ? 1.8 : .8);
+        this.rouseAziz(16, Texts.aiVuTonEclairJe, true);
+      } else this.say(surge ? Texts.flashDansLeRayonEclair : Texts.flashAuMagnesium2, surge ? 1.8 : .8);
     }
 
     enemyPathClear(fromX, fromY, toX, toY) {
@@ -2170,9 +1192,9 @@
             // Défaite par le rayon de la salle, pas par le regard du joueur : c'est l'œuvre des miroirs.
             if (!pharaoh && light.projector > aimed) {
               this.stats.rayKills = finite(this.stats.rayKills, 0) + 1;
-              if (!this.challenge) this.say(`Le rayon défait ${definition.name}.`, 2.6);
+              if (!this.challenge) this.say(Texts.leRayonDefait(definition.name), 2.6);
             }
-            if (enemy.type === 'pharaoh') this.say('Le Pharaon perd son ombre. Le passage est libre : franchissez le seuil quand vous serez prêt.', 5, true);
+            if (enemy.type === 'pharaoh') this.say(Texts.lePharaonPerdSonOmbre, 5, true);
             continue;
           }
         }
@@ -2182,8 +1204,8 @@
           if (distance < 3.4 && lineOfSight && !this.challenge && enemy.mimicCooldown <= 0 && enemy.stun <= 0) {
             enemy.mimicCooldown = 18;
             this.challenge = { type: 'veil', enemyId: enemy.id, remaining: 4.2 };
-            this.say(`VOIX ${this.bearing(enemy)} · « Je suis là. Éteins la lampe. » — Gardez le silence ou transmettez le contre-signal [${actionLabel(this.profile, this.input.lastDevice, 'signal')}].`, 4.2, true);
-            this.audio.voice('Je suis là. Éteins la lampe.', true);
+            this.say(Texts.voixJeSuisLaEteins(this.bearing(enemy), actionLabel(this.profile, this.input.lastDevice, 'signal')), 4.2, true);
+            this.audio.voice(Texts.jeSuisLaEteinsLa, true);
           }
         }
 
@@ -2276,7 +1298,7 @@
         if (enemy.broken > 1) {
           enemy.cast = 0;
           enemy.stun = 1.6;
-          this.say('Le faisceau brise l’éclipse. Le Pharaon vacille.', 3, true);
+          this.say(Texts.leFaisceauBriseEclipseLe, 3, true);
           return true;
         }
         enemy.cast -= dt;
@@ -2284,7 +1306,7 @@
           this.aziz.wake = Math.min(this.aziz.wake, 18);
           this.nod.clock = 1;
           this.callCooldown = 0;
-          this.say(`Le Pharaon couvre le soleil. Réveillez Aziz [${actionLabel(this.profile, this.input.lastDevice, 'call')}].`, 4, true);
+          this.say(Texts.lePharaonCouvreLeSoleil(actionLabel(this.profile, this.input.lastDevice, 'call')), 4, true);
         }
         return true;
       }
@@ -2295,7 +1317,7 @@
         enemy.wind = 0;
         enemy.rest = rest;
         if (distance < reach && lineOfSight && this.hitClock <= 0) this.strikePlayer(enemy, definition, difficulty);
-        else if (enemy.type === 'pharaoh' && this.objectiveComplete) this.say('Coup manqué. Son ombre est ouverte : brûlez-le.', 2.2, true);
+        else if (enemy.type === 'pharaoh' && this.objectiveComplete) this.say(Texts.coupManqueSonOmbreEst, 2.2, true);
         return true;
       }
       // Deux fois, à un puis deux tiers de sa force perdue, il tente d'endormir Aziz.
@@ -2305,7 +1327,7 @@
         enemy.broken = 0;
         enemy.state = 'cast';
         this.audio.tone(49, 2.2, 'sawtooth', .09);
-        this.say('Le Pharaon lève les bras vers le soleil. Faisceau Focalisé ou éclair pour l’arrêter.', 2.4, true);
+        this.say(Texts.lePharaonLeveLesBras, 2.4, true);
         return true;
       }
       if (!chase || distance >= from || !lineOfSight || this.hitClock > 0) return false;
@@ -2314,7 +1336,7 @@
       const side = Math.sin(angleDelta(this.player.a, Math.atan2(enemy.y - this.player.y, enemy.x - this.player.x)));
       this.audio.tone(enemy.type === 'pharaoh' ? 66 : 170, wind, 'sawtooth', .07, side, 'effects');
       if (this.profile.options.directionCues) {
-        $('#threat-status').textContent = `${definition.name} · FRAPPE ${this.bearing(enemy)} · RECULEZ`;
+        $('#threat-status').textContent = Texts.frappeReculez(definition.name, this.bearing(enemy));
         $('#threat-status').classList.add('visible');
         this.threatCueRemaining = wind;
       }
@@ -2330,7 +1352,7 @@
       this.director.grace = 4.5;
       this.director.surge = .4;
       this.audio.noise(.22, .2);
-      this.say(`${definition.name} vous atteint.`, 1.4);
+      this.say(Texts.vousAtteint(definition.name), 1.4);
       this.noteThreat(enemy.type);
       this.unlock('survivant', this.player.health > 0 && this.player.health < 10);
       if (this.player.health <= 0) this.gameOver();
@@ -2354,7 +1376,7 @@
         (.025 + (1 - distance / 5.5) * .06) * (visible ? 1 : .25), Math.sin(relative), 'effects');
       this.nextThreatCue = this.elapsed + 1.7;
       if (this.profile.options.directionCues) {
-        status.textContent = `${Data.THREATS[enemy.type].name} · ${this.bearing(enemy)}${visible ? '' : ' · ÉTOUFFÉ'}`;
+        status.textContent = `${Data.THREATS[enemy.type].name} · ${this.bearing(enemy)}${visible ? '' : Texts.etouffe}`;
         status.classList.add('visible');
         this.threatCueRemaining = 1.4;
       }
@@ -2377,7 +1399,7 @@
       if (this.elapsed >= this.director.nextEvent && this.director.pressure > .32) {
         this.audio.noise(.18 + this.director.pressure * .25, .035 + this.director.pressure * .04, 0, 'ambience');
         if (this.director.pressure > .72 && this.profile.options.directionCues && this.threatCueRemaining <= 0) {
-          $('#threat-status').textContent = 'CRAQUEMENT DU TEMPLE · AMBIANCE';
+          $('#threat-status').textContent = Texts.craquementDuTempleAmbiance;
           $('#threat-status').classList.add('visible');
           this.threatCueRemaining = 1.4;
         }
@@ -2398,7 +1420,7 @@
           // Vaincu sur le seuil, il ne doit pas emporter les archives : on part en revenant sur ses pas.
           this.exitHeld = true;
           if (!this.exitNoticeCooldown || this.elapsed > this.exitNoticeCooldown) {
-            this.say('Le Pharaon tient encore le seuil. Maintenez-le dans le faisceau.', 2.8);
+            this.say(Texts.lePharaonTientEncoreLe, 2.8);
             this.exitNoticeCooldown = this.elapsed + 3;
           }
           return;
@@ -2422,7 +1444,7 @@
       if (this.mode === 'dying') return;
       this.mode = 'dying';
       this.stats.deaths++;
-      this.say('La lumière s’éteint. Le dernier seuil vous rappelle…', 3, true);
+      this.say(Texts.laLumiereEteintLeDernier, 3, true);
       document.exitPointerLock?.();
       setTimeout(() => {
         const recovery = Data.DIFFICULTIES[this.profile.difficulty].checkpointRecovery;
@@ -2441,9 +1463,9 @@
       const ending = Data.ENDINGS[key];
       $('#ending-title').textContent = ending.title;
       $('#ending-text').textContent = Mechanics.epilogue(key, ending.text, this.aziz, this.stats, this.campaignEvents, this.profile.archives.length);
-      $('#ending-stats').textContent = `${formatDuration(finite(this.campaignElapsed, this.elapsed))} de campagne · confiance ${Math.round(this.aziz.trust)} · corruption ${Math.round(this.aziz.corruption)} · ${this.stats.deaths} mort(s)`;
+      $('#ending-stats').textContent = Texts.deCampagneConfianceCorruptionMort(formatDuration(finite(this.campaignElapsed, this.elapsed)), Math.round(this.aziz.trust), Math.round(this.aziz.corruption), this.stats.deaths);
       const report = Mechanics.endingReport(this.aziz, this.stats);
-      $('#ending-reasons').textContent = `Pour l’Aube véritable — ${report.map(item => `${item.ok ? '✓' : '✗'} ${item.label} ${item.value} (${item.rule})`).join(' · ')}`;
+      $('#ending-reasons').textContent = Texts.pourAubeVeritable(report.map(item => `${item.ok ? '✓' : '✗'} ${item.label} ${item.value} (${item.rule})`).join(' · '));
       $('#ending-overlay').classList.add('open');
       const scene = $('#ending-scene'), brush = scene.getContext?.('2d');
       if (brush) Visuals.drawAziz(brush, scene.width, scene.height, Visuals.ENDING_SCENES[key]);
@@ -2458,8 +1480,8 @@
       this.storage.saveProfile(this.profile);
       this.storage.clear();
       this.audio.suspend(true);
-      updateContinueButton();
-      syncModalState();
+      ui.updateContinueButton();
+      ui.syncModalState();
     }
 
     unlock(id, condition) {
@@ -2467,12 +1489,12 @@
       this.profile.achievements.push(id);
       this.storage.saveProfile(this.profile);
       const achievement = Data.ACHIEVEMENTS.find(item => item.id === id);
-      if (achievement) this.say(`SUCCÈS — ${achievement.title}`, 2.8);
+      if (achievement) this.say(Texts.succes(achievement.title), 2.8);
     }
 
     togglePause() {
       if ($('#panel').classList.contains('open')) {
-        closePanel();
+        ui.closePanel();
         return;
       }
       if (this.mode === 'playing') {
@@ -2480,7 +1502,7 @@
         this.mode = 'paused';
         this.audio.suspend(true);
         $('#pause-overlay').classList.add('open');
-        syncModalState();
+        ui.syncModalState();
         $('#pause-overlay [data-pause-action="resume"]').focus();
         document.exitPointerLock?.();
       } else if (this.mode === 'paused') {
@@ -2488,10 +1510,10 @@
         this.mode = 'playing';
         this.audio.suspend(false);
         $('#pause-overlay').classList.remove('open');
-        syncModalState();
+        ui.syncModalState();
         this.canvas.focus();
       }
-      syncModalState();
+      ui.syncModalState();
     }
 
     openJournal() {
@@ -2500,7 +1522,7 @@
       this.audio.suspend(true);
       $('#pause-overlay').classList.remove('open');
       document.exitPointerLock?.();
-      openPanel('journal', 'game');
+      ui.openPanel('journal', 'game');
     }
 
     recordDiscovery(object, persist = true) {
@@ -2515,7 +1537,7 @@
     showVoiceFallback(text) {
       if (this.mode !== 'playing') return;
       const fallback = $('#voice-fallback');
-      fallback.textContent = `AZIZ · ${text}`;
+      fallback.textContent = Texts.aziz2(text);
       fallback.classList.add('visible');
       this.voiceFallbackTimer = clamp(String(text).length / 18, 4, 8);
       // Speech fallback has its own display and lifetime. It never replaces a
@@ -2541,7 +1563,7 @@
       const projector = projectorState(this.aziz);
       $('#chapter-name').textContent = this.level.title;
       const boss = this.level.finale && this.objectiveComplete && this.level.enemies.find(enemy => enemy.type === 'pharaoh' && enemy.alive);
-      $('#objective').textContent = boss ? `Bannir le Pharaon · ${Math.ceil(boss.health / Data.THREATS.pharaoh.health * 100)} % · ${boss.exposed ? 'OMBRE OUVERTE' : 'OMBRE FERMÉE'}` :
+      $('#objective').textContent = boss ? Texts.bannirLePharaon(Math.ceil(boss.health / Data.THREATS.pharaoh.health * 100), boss.exposed ? Texts.ombreOuverte : Texts.ombreFermee) :
         `${this.level.objective} · ${this.objectiveCount}/${this.level.target}`;
       for (const [id, value] of [['wake', this.aziz.wake], ['link', projector.link], ['health', this.player.health], ['battery', this.player.battery]]) {
         $(`#${id}-meter`).value = value;
@@ -2551,7 +1573,7 @@
       $('#trust-value').textContent = `${Math.round(this.aziz.trust)}${this.shift('trust')}`;
       $('#corruption-value').textContent = `${Math.round(this.aziz.corruption)}${this.shift('corruption')}`;
       $('#archive-count').textContent = `${this.profile.archives.length}/18`;
-      $('#projector-mode').textContent = projector.label + (this.aziz.inRay && projector.online ? ' · RAYON CAPTÉ' : '');
+      $('#projector-mode').textContent = projector.label + (this.aziz.inRay && projector.online ? Texts.rayonCapte : '');
       document.body.classList.toggle('link-critical', projector.link < 24);
       this.updateAzizView(projector);
       const object = this.nearestObject();
@@ -2562,22 +1584,22 @@
       const prompt = $('#prompt');
       if (object) {
         const unlit = object.type === this.level.kind && !object.done && this.beam?.target && this.beam.target !== object.id;
-        prompt.textContent = `[ ${actionLabel(this.profile, this.input.lastDevice, 'interact')} ] ${object.label}${unlit ? ' · HORS DU RAYON' : this.mirrorState(object)}`;
+        prompt.textContent = `[ ${actionLabel(this.profile, this.input.lastDevice, 'interact')} ] ${object.label}${unlit ? Texts.horsDuRayon : this.mirrorState(object)}`;
         prompt.classList.add('visible');
       } else if (exitVisible) {
         const pharaoh = this.level.enemies.find(enemy => enemy.type === 'pharaoh' && enemy.alive);
-        const state = !this.objectiveComplete ? 'PASSAGE SCELLÉ' : pharaoh ? 'SEUIL RETENU PAR LE PHARAON' : 'PASSAGE OUVERT';
-        const destination = Data.CHAPTERS[this.chapterIndex + 1]?.title || 'Retour à la surface';
+        const state = !this.objectiveComplete ? Texts.passageScelle : pharaoh ? Texts.seuilRetenuParLePharaon : Texts.passageOuvert;
+        const destination = Data.CHAPTERS[this.chapterIndex + 1]?.title || Texts.retourLaSurface;
         const chapterArchives = Data.ARCHIVES.filter(archive => archive.chapter === this.chapterIndex);
         const found = chapterArchives.filter(archive => this.profile.archives.includes(archive.id)).length;
-        prompt.textContent = `${state} · ${destination} · ${this.objectiveCount}/${this.level.target} mécanismes · ${found}/${chapterArchives.length} archives`;
+        prompt.textContent = Texts.mecanismesArchives(state, destination, this.objectiveCount, this.level.target, found, chapterArchives.length);
         prompt.classList.add('visible');
       } else if (this.level.gates?.some(gate => gate.openedAt === undefined && Math.hypot(gate.x - this.player.x, gate.y - this.player.y) < 1.7 && Math.abs(angleDelta(this.player.a, Math.atan2(gate.y - this.player.y, gate.x - this.player.x))) < .7)) {
-        prompt.textContent = 'HERSE D’OMBRE · SEUL LE RAYON D’AZIZ L’OUVRE';
+        prompt.textContent = Texts.herseOmbreSeulLeRayon;
         prompt.classList.add('visible');
       } else if (this.conduitNear(.45)) {
         const { id, slot } = this.conduitNear(.45);
-        prompt.textContent = `${CONDUITS[slot].name} EST ${this.bearing(this.level.objects.find(object => object.id === id))}`;
+        prompt.textContent = Texts.est2(CONDUITS[slot].name, this.bearing(this.level.objects.find(object => object.id === id)));
         prompt.classList.add('visible');
       } else {
         prompt.textContent = '';
@@ -2588,11 +1610,11 @@
     // Miroir éclairé : où part le rayon, et où le prochain geste l'enverra.
     mirrorState(object) {
       if (this.level.mechanic !== 'align' || object.done || object.id !== this.beam?.target) return '';
-      const now = `RAYON VERS ${TOWARD[object.orientation].toUpperCase()}`;
-      if (projectorState(this.aziz).id === 'sweep') return ` · ${now} · RÉVÉLER LE CUIVRE`;
+      const now = Texts.rayonVers2(TOWARD[object.orientation].toUpperCase());
+      if (projectorState(this.aziz).id === 'sweep') return Texts.revelerLeCuivre(now);
       // Cuivre déjà lu : on sait aussi quelle menace connue attend sur le prochain reflet.
       const next = (object.orientation + 1) % 4, prey = object.revealed && next !== object.targetOrientation && this.strayFind(object, next).enemy;
-      return ` · ${now} → ${TOWARD[next].toUpperCase()}${prey && this.profile.notebook?.includes(`threat:${prey.type}`) ? ` · ${Data.THREATS[prey.type].name.toUpperCase()} SUR SON CHEMIN` : ''}`;
+      return Texts.texte2(now, TOWARD[next].toUpperCase(), prey && this.profile.notebook?.includes(`threat:${prey.type}`) ? Texts.surSonChemin(Data.THREATS[prey.type].name.toUpperCase()) : '');
     }
 
     // Ce qu'un choix vient de changer : la variation reste affichée deux secondes et demie.
@@ -2608,7 +1630,7 @@
     // Aziz reste visible : son corps annonce le noir avant la jauge.
     updateAzizView(projector) {
       const { nod, aziz } = this, view = $('#aziz-view'), call = actionLabel(this.profile, this.input.lastDevice, 'call');
-      const status = nod.state === 'asleep' ? `IL DORT · ${call}` : nod.state === 'drowsy' ? `IL S’ENDORT · ${call}` : this.challenge?.type === 'veil' ? 'IL SE TAIT' : nod.burst > 0 ? 'EN SURSAUT' : this.replyUntil > this.elapsed ? 'IL RÉPOND' : aziz.wake < 35 ? 'IL FATIGUE' : 'IL VEILLE';
+      const status = nod.state === 'asleep' ? Texts.ilDort(call) : nod.state === 'drowsy' ? Texts.ilEndort(call) : this.challenge?.type === 'veil' ? Texts.ilSeTait : nod.burst > 0 ? Texts.enSursaut : this.replyUntil > this.elapsed ? Texts.ilRepond : aziz.wake < 35 ? Texts.ilFatigue : Texts.ilVeille;
       if (view.dataset.state !== nod.state) view.dataset.state = nod.state;
       document.body.classList.toggle('aziz-nods', nod.state !== 'awake');
       if ($('#aziz-status').textContent !== status) $('#aziz-status').textContent = status;
@@ -2624,9 +1646,9 @@
     }
 
     showChapterBanner() {
-      $('#chapter-kicker').textContent = `DOSSIER 17 · GIZEH 1926 · CHAPITRE ${this.chapterIndex + 1}/6`;
+      $('#chapter-kicker').textContent = Texts.dossier17Gizeh1926Chapitre(this.chapterIndex + 1);
       $('#chapter-banner-title').textContent = this.level.title;
-      const directive = Data.DIFFICULTIES[this.profile.difficulty].hints ? ` Directive: ${this.level.hint}` : '';
+      const directive = Data.DIFFICULTIES[this.profile.difficulty].hints ? Texts.directive(this.level.hint) : '';
       $('#chapter-banner-text').textContent = `${this.level.intro}${directive}`;
       const banner = $('#chapter-banner');
       banner.classList.add('visible');
@@ -2660,14 +1682,14 @@
       }
       // Le décor parle d'abord ; la touche ne s'affiche que si le geste tarde.
       const [delay, title, text] = {
-        move: [2.5, 'MARCHER', ['touch', 'gamepad'].includes(this.input.lastDevice) ? 'Un côté pour avancer, l’autre pour regarder.' :
-          this.input.touchEnabled ? `Le joystick ou ${key('forward')} pour avancer ; glissez pour regarder.` : `${key('forward')} pour avancer, la souris pour regarder.`],
-        follow: [9, 'SUIVRE LE RAYON', 'Aziz fait respirer la lumière. Marchez dans son sens.'],
-        aim: [2.5, 'VISER LE SCEAU', 'Approchez et placez-le au centre du regard.'],
-        focus: [1.5, 'RESSERRER LE FAISCEAU', `${key('signal')} transmet le signal : Aziz passe en Focalisé.`],
-        charge: [1.5, 'CHARGER', `${key('interact')}, puis restez près du sceau dans la lumière.`],
-        wake: [0, 'AZIZ VACILLE', `Quand le rayon baisse, ${key('call')} : appelez-le avant le noir.`],
-        lamp: [0, 'MÉNAGER L’HUILE', `${key('lamp')} coupe la lampe. Le bruit et l’obscurité attirent les menaces.`]
+        move: [2.5, Texts.marcher, ['touch', 'gamepad'].includes(this.input.lastDevice) ? Texts.unCotePourAvancerAutre :
+          this.input.touchEnabled ? Texts.leJoystickOuPourAvancer(key('forward')) : Texts.pourAvancerLaSourisPour(key('forward'))],
+        follow: [9, Texts.suivreLeRayon, Texts.azizFaitRespirerLaLumiere],
+        aim: [2.5, Texts.viserLeSceau, Texts.approchezEtPlacezLeAu],
+        focus: [1.5, Texts.resserrerLeFaisceau, Texts.transmetLeSignalAzizPasse(key('signal'))],
+        charge: [1.5, Texts.charger, Texts.puisRestezPresDuSceau(key('interact'))],
+        wake: [0, Texts.azizVacille, Texts.quandLeRayonBaisseAppelez(key('call'))],
+        lamp: [0, Texts.menagerHuile, Texts.coupeLaLampeLeBruit(key('lamp'))]
       }[step] || [];
       const shown = !!step && !this.profile.onboardingComplete && waited >= delay;
       tutorial.classList.toggle('visible', shown);
@@ -2802,7 +1824,7 @@
         enemy: false
       }));
       const exitOpen = this.objectiveComplete && !(this.level.finale && this.level.enemies.some(enemy => enemy.type === 'pharaoh' && enemy.alive));
-      objects.push({ ...this.level.exit, id: 'exit', type: 'exit', label: 'Passage',
+      objects.push({ ...this.level.exit, id: 'exit', type: 'exit', label: Texts.passage,
         open: exitOpen, color: exitOpen ? '#fff0b0' : '#a78b58', enemy: false });
       const gates = (this.level.gates || []).filter(gate => gate.openedAt === undefined || this.elapsed - gate.openedAt < 1.6)
         .map(gate => ({ ...gate, fade: gate.openedAt === undefined ? 0 : (this.elapsed - gate.openedAt) / 1.6 }));
@@ -3052,851 +2074,5 @@
     }
   }
 
-  const storage = new Storage();
-  const profile = storage.getProfile();
-  const canvas = $('#game-canvas');
-  const audio = new AudioEngine(profile);
-  let game = null;
-  const input = new Input(canvas, () => game, () => profile);
-  const runtime = { storage, profile, input, audio, get game() { return game; } };
-  audio.onVoiceFallback = text => {
-    if (game?.mode === 'playing') game.showVoiceFallback(text);
-    const status = $('#audio-preview-status');
-    if (status) status.textContent = `Réplique écrite : ${text}`;
-  };
-  window.AZIZ = { Data, Mechanics, runtime, Storage, Game };
-  let lastFocused = null;
-  let deferredInstall = null;
-  let pendingConfirmation = null;
-  let confirmationFocus = null;
-  let optionsSection = 'display';
-  let remappingAction = null;
-  let expeditionDifficulty = profile.difficulty;
-  const collectionView = { category: 'archives', filter: 'all', chapter: 'all', page: 0 };
-  storage.onDegraded = () => {
-    $('#storage-warning').hidden = false;
-    if (game && ['playing', 'paused'].includes(game.mode)) {
-      game.say('Stockage persistant indisponible · sauvegarde limitée à cette session.', 5, true);
-    }
-  };
-  if (storage.degraded) queueMicrotask(storage.onDegraded);
-
-  function syncModalState() {
-    const overlays = $$('.overlay.open');
-    const active = overlays.at(-1);
-    $('#title-screen').inert = !!active;
-    $('#game-screen').inert = !!active;
-    $$('.overlay').forEach(overlay => { overlay.inert = !!active && overlay !== active; });
-  }
-
-  function requestConfirmation(title, text, action, callback) {
-    pendingConfirmation = callback;
-    confirmationFocus = document.activeElement;
-    $('#confirm-title').textContent = title;
-    $('#confirm-text').textContent = text;
-    $('#confirm-accept').textContent = action;
-    $('#confirm-overlay').classList.add('open');
-    input.reset();
-    syncModalState();
-    $('#confirm-cancel').focus();
-  }
-
-  function closeConfirmation(accepted = false) {
-    const callback = pendingConfirmation;
-    pendingConfirmation = null;
-    $('#confirm-overlay').classList.remove('open');
-    syncModalState();
-    input.reset();
-    if (accepted) callback?.();
-    else confirmationFocus?.focus?.();
-  }
-
-  function formatSaveSummary(save) {
-    if (!save) return 'Votre prochaine expédition commence dans la Chambre des noms.';
-    const chapter = Data.CHAPTERS[save.chapterIndex];
-    const completed = chapter.objects.filter(object => object.type === chapter.kind &&
-      (save.completedIds.includes(object.id) || save.objectStates[object.id]?.done)).length;
-    const date = save.savedAt ? new Date(save.savedAt) : null;
-    const time = date && Number.isFinite(date.getTime()) ? ` · ${new Intl.DateTimeFormat('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).format(date)}` : '';
-    const difficulty = Object.hasOwn(Data.DIFFICULTIES, save.difficulty) ? save.difficulty : profile.difficulty;
-    return `${chapter.title} · ${Data.DIFFICULTIES[difficulty].name} · ${completed}/${chapter.target} objectifs · ${formatDuration(finite(save.campaignElapsed, save.elapsed))} de campagne${time}`;
-  }
-
-  function applyOptions() {
-    document.documentElement.classList.toggle('large-text', profile.options.largeText);
-    document.body.classList.toggle('reduce-motion', profile.options.reduceMotion);
-    document.body.classList.toggle('reduce-flashes', profile.options.reduceFlashes);
-    document.body.classList.toggle('large-text', profile.options.largeText);
-    document.body.classList.toggle('high-contrast', profile.options.highContrast);
-    document.body.classList.toggle('direction-cues', profile.options.directionCues);
-    document.documentElement.style.setProperty('--calibration-brightness', String(profile.options.brightness));
-    audio.applyMix();
-    document.body.classList.toggle('touch-left', profile.options.touchSide === 'left');
-    document.documentElement.style.setProperty('--touch-scale', profile.options.touchScale);
-    refreshActionHints();
-    if (game) {
-      game.createRenderer();
-      game.resize();
-      if (game.level && game.mode === 'paused') game.render();
-    }
-  }
-
-  function updateContinueButton() {
-    const button = $('[data-menu="continue"]');
-    const save = storage.getSave();
-    button.disabled = !save;
-    button.textContent = save ? `Continuer · chapitre ${save.chapterIndex + 1}` : 'Continuer';
-    $('#campaign-summary').textContent = formatSaveSummary(save);
-  }
-
-  function showTitle() {
-    if (game?.level && ['playing', 'paused'].includes(game.mode)) game.save(true);
-    if (game) game.mode = 'title';
-    audio.suspend(true);
-    $('#game-screen').classList.remove('active');
-    $('#title-screen').classList.add('active');
-    $$('.overlay').forEach(overlay => overlay.classList.remove('open'));
-    input.reset();
-    syncModalState();
-    document.exitPointerLock?.();
-    updateContinueButton();
-    $(`[data-menu="${storage.getSave() ? 'continue' : 'campaign'}"]`).focus();
-  }
-
-  function begin(index = 0, save = null) {
-    audio.ensure();
-    $$('.overlay').forEach(overlay => overlay.classList.remove('open'));
-    input.reset();
-    syncModalState();
-    game ||= new Game(canvas, storage, profile, input, audio);
-    game.start(index, save);
-    audio.suspend(false);
-  }
-
-  function showPrologue(preserveChoice = false) {
-    lastFocused = document.activeElement;
-    $('#panel').classList.remove('open');
-    const currentSave = storage.getSave();
-    $('#new-campaign-warning').hidden = !currentSave;
-    if (currentSave) $('#new-campaign-warning').textContent = `Expédition en cours : ${formatSaveSummary(currentSave)}. Descendre dans le temple remplacera cette progression. Vos archives, succès et fins seront conservés.`;
-    if (!preserveChoice) expeditionDifficulty = profile.difficulty;
-    const choices = $('#expedition-difficulties');
-    choices.replaceChildren();
-    for (const [key, difficulty] of Object.entries(Data.DIFFICULTIES)) {
-      const label = document.createElement('label');
-      label.className = 'difficulty-choice';
-      const radio = document.createElement('input');
-      radio.type = 'radio';
-      radio.name = 'expedition-difficulty';
-      radio.value = key;
-      radio.checked = key === expeditionDifficulty;
-      radio.onchange = () => { if (radio.checked) expeditionDifficulty = key; };
-      const text = document.createElement('span');
-      const title = document.createElement('strong');
-      title.textContent = difficulty.name;
-      const description = document.createElement('span');
-      const percent = value => `${Math.round(value * 100)} %`;
-      description.textContent = `${difficulty.description} Dégâts reçus : ${percent(difficulty.damage)} · consommation de lampe : ${percent(difficulty.battery)} du mode Expédition. ${difficulty.hints ? 'Directives de chapitre affichées.' : 'Aucune directive : seuls vos relevés découverts restent consultables.'}`;
-      text.append(title, description);
-      label.append(radio, text);
-      choices.append(label);
-    }
-    refreshActionHints();
-    $('#prologue-overlay').classList.add('open');
-    input.reset();
-    syncModalState();
-    choices.querySelector('input:checked').focus();
-  }
-
-  function refreshActionHints() {
-    $$('[data-action-hint]').forEach(node => { node.textContent = actionLabel(profile, input.lastDevice, node.dataset.actionHint); });
-    $$('[data-controls-help]').forEach(node => { node.textContent = controlsSummary(profile, input.lastDevice); });
-  }
-  input.onDeviceChange = refreshActionHints;
-
-  function cancelRemapping(message = 'Modification annulée.') {
-    if (!remappingAction) return;
-    const button = $(`[data-remap="${remappingAction}"]`);
-    if (button) button.textContent = actionKeys(profile, remappingAction).map(keyLabel).join(' / ');
-    remappingAction = null;
-    const status = $('#binding-status');
-    if (status) status.textContent = message;
-  }
-
-  function bindRemapping(box) {
-    box.querySelectorAll('[data-remap]').forEach(button => {
-      button.onclick = () => {
-        cancelRemapping();
-        remappingAction = button.dataset.remap;
-        button.textContent = 'Appuyez sur une touche…';
-        $('#binding-status').textContent = `${ACTIONS[remappingAction].title} : appuyez sur une touche simple. Échap ou Tab pour annuler.`;
-      };
-    });
-    $('#reset-bindings').onclick = () => {
-      cancelRemapping();
-      profile.options.bindings = clone(DEFAULT_BINDINGS);
-      storage.saveProfile(profile);
-      box.querySelectorAll('[data-remap]').forEach(button => { button.textContent = actionKeys(profile, button.dataset.remap).map(keyLabel).join(' / '); });
-      $('#binding-status').textContent = 'Commandes d’origine rétablies.';
-      input.reset();
-      refreshActionHints();
-    };
-  }
-
-  function cardMarkup(title, text, locked = false, action = '') {
-    return `<article class="panel-item ${locked ? 'locked' : ''}" ${action}><h3></h3><p></p></article>`;
-  }
-
-  function appendCard(container, title, text, locked = false) {
-    const article = document.createElement('article');
-    article.className = `panel-item ${locked ? 'locked' : ''}`;
-    const heading = document.createElement('h3');
-    const paragraph = document.createElement('p');
-    heading.textContent = title;
-    paragraph.textContent = text;
-    article.append(heading, paragraph);
-    container.append(article);
-    return article;
-  }
-
-  function renderCollection(box) {
-    const totals = { archives: Data.ARCHIVES.length, achievements: Data.ACHIEVEMENTS.length, endings: Object.keys(Data.ENDINGS).length };
-    const names = { archives: 'Archives', achievements: 'Succès', endings: 'Fins' };
-    box.innerHTML = `<nav class="options-tabs collection-tabs" role="tablist" aria-label="Catégories de la collection">${Object.entries(names).map(([key, label]) => `<button type="button" role="tab" id="collection-tab-${key}" data-collection-tab="${key}" aria-controls="collection-results">${label} ${profile[key].length}/${totals[key]}</button>`).join('')}</nav>
-      <div class="collection-filters"><label>Afficher<select id="collection-filter"><option value="all">Tout</option><option value="found">Découverts / obtenus</option><option value="missing">À découvrir / accomplir</option></select></label><label id="collection-chapter-label">Chapitre<select id="collection-chapter"><option value="all">Tous les chapitres</option>${Data.CHAPTERS.map((chapter, index) => `<option value="${index}">${chapter.title}</option>`).join('')}</select></label></div>
-      <p id="collection-progress" class="option-help"></p><p id="collection-count" role="status"></p>
-      <section id="collection-results" role="tabpanel" tabindex="0"><div id="collection-grid" class="panel-grid"></div></section>
-      <div class="collection-pager"><button id="collection-previous" type="button">Précédent</button><span id="collection-page"></span><button id="collection-next" type="button">Suivant</button></div>`;
-    $('#collection-filter').value = collectionView.filter;
-    $('#collection-chapter').value = collectionView.chapter;
-    const render = () => {
-      box.querySelectorAll('[data-collection-tab]').forEach(button => {
-        const selected = button.dataset.collectionTab === collectionView.category;
-        button.setAttribute('aria-selected', String(selected));
-        button.tabIndex = selected ? 0 : -1;
-      });
-      $('#collection-results').setAttribute('aria-labelledby', `collection-tab-${collectionView.category}`);
-      $('#collection-chapter-label').hidden = collectionView.category !== 'archives';
-      const progress = $('#collection-progress');
-      progress.hidden = collectionView.category !== 'archives';
-      progress.textContent = Data.CHAPTERS.map((chapter, index) => `Chapitre ${index + 1} : ${Data.ARCHIVES.filter(item => item.chapter === index && profile.archives.includes(item.id)).length}/3 archives · ${profile.visited.includes(chapter.id) ? 'visité' : 'non visité'}`).join(' | ');
-      const entries = collectionEntries(profile, collectionView);
-      const pages = Math.max(1, Math.ceil(entries.length / 6));
-      collectionView.page = clamp(collectionView.page, 0, pages - 1);
-      $('#collection-count').textContent = `${names[collectionView.category]} · ${entries.length} élément(s) pour ces filtres.`;
-      const grid = $('#collection-grid');
-      grid.replaceChildren();
-      entries.slice(collectionView.page * 6, collectionView.page * 6 + 6).forEach(entry => appendCard(grid, entry.title, entry.text, !entry.found));
-      if (!entries.length) appendCard(grid, 'Aucun résultat', 'Choisissez un autre filtre pour parcourir votre collection.');
-      $('#collection-page').textContent = `${collectionView.page + 1} / ${pages}`;
-      $('#collection-previous').disabled = collectionView.page === 0;
-      $('#collection-next').disabled = collectionView.page >= pages - 1;
-    };
-    box.querySelectorAll('[data-collection-tab]').forEach(button => {
-      button.onclick = () => { collectionView.category = button.dataset.collectionTab; collectionView.page = 0; render(); };
-      button.addEventListener('keydown', event => {
-        if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
-        event.preventDefault();
-        event.stopPropagation();
-        const tabs = [...box.querySelectorAll('[data-collection-tab]')];
-        const index = tabs.indexOf(button);
-        const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : (index + (event.key === 'ArrowLeft' ? -1 : 1) + tabs.length) % tabs.length;
-        tabs[next].click(); tabs[next].focus();
-      });
-    });
-    $('#collection-filter').onchange = event => { collectionView.filter = event.target.value; collectionView.page = 0; render(); };
-    $('#collection-chapter').onchange = event => { collectionView.chapter = event.target.value; collectionView.page = 0; render(); };
-    $('#collection-previous').onclick = () => { collectionView.page--; render(); $('#collection-results').focus(); };
-    $('#collection-next').onclick = () => { collectionView.page++; render(); $('#collection-results').focus(); };
-    render();
-  }
-
-  function renderNotebook(box) {
-    const heading = document.createElement('h3');
-    heading.textContent = 'Carnet des découvertes';
-    box.append(heading);
-    const chapters = notebookEntries(profile);
-    if (!chapters.length) appendCard(box, 'Aucun relevé pour le moment', 'Examinez une inscription, révélez un mécanisme ou retrouvez une archive pour l’ajouter à ce carnet.');
-    for (const chapter of chapters) {
-      const section = document.createElement('section');
-      section.className = 'notebook-chapter';
-      const title = document.createElement('h4');
-      title.textContent = chapter.title;
-      const grid = document.createElement('div');
-      grid.className = 'panel-grid';
-      chapter.entries.forEach(entry => appendCard(grid, entry.title, entry.text));
-      section.append(title, grid);
-      box.append(section);
-    }
-    if (game?.level) {
-      const known = game.level.objects.filter(object => object.type === game.level.kind && (object.done || object.revealed));
-      if (known.length) {
-        const states = document.createElement('div');
-        states.className = 'panel-grid';
-        for (const object of known) appendCard(states, object.label, object.done ? 'État actuel : activé.' : `État actuel : orientation ${ORIENTATIONS[object.orientation]} · cible relevée ${ORIENTATIONS[object.targetOrientation]}.`);
-        const title = document.createElement('h3');
-        title.textContent = 'Mécanismes connus dans ce chapitre';
-        box.append(title, states);
-      }
-    }
-    if (profile.notebookRecent) {
-      const chapter = Data.CHAPTERS.find(item => item.id === profile.notebookRecent.chapterId);
-      appendCard(box, `Dernier message · ${chapter?.title || ''}`, profile.notebookRecent.text);
-    }
-  }
-
-  function openPanel(kind, returnTo = 'title') {
-    cancelRemapping();
-    const panel = $('#panel');
-    const title = $('#panel-title');
-    const box = $('#panel-content');
-    lastFocused = document.activeElement;
-    panel.dataset.returnTo = returnTo;
-    panel.dataset.kind = kind;
-    panel.dataset.parent = kind === 'chapters' ? 'campaign' : '';
-    panel.classList.add('open');
-    box.replaceChildren();
-    input.reset();
-    if (returnTo === 'pause' || returnTo === 'game') {
-      if (game) game.mode = 'paused';
-      audio.suspend(true);
-      $('#pause-overlay').classList.remove('open');
-    }
-
-    if (kind === 'campaign') {
-      title.textContent = 'Campagne';
-      const summary = document.createElement('p');
-      summary.className = 'journal-lead';
-      summary.textContent = formatSaveSummary(storage.getSave());
-      const actions = document.createElement('div');
-      actions.className = 'campaign-actions';
-      actions.innerHTML = '<button data-campaign="new" class="primary">Nouvelle expédition</button><button data-campaign="chapters">Rejouer un chapitre</button>';
-      box.append(summary, actions);
-      $('[data-campaign="new"]').onclick = () => showPrologue();
-      $('[data-campaign="chapters"]').onclick = () => openPanel('chapters');
-    } else if (kind === 'chapters') {
-      title.textContent = 'Chapitres';
-      const grid = document.createElement('div');
-      grid.className = 'panel-grid';
-      Data.CHAPTERS.forEach((chapter, index) => {
-        const button = document.createElement('button');
-        button.className = 'panel-item chapter-card';
-        button.disabled = index >= profile.unlocked;
-        const heading = document.createElement('strong');
-        const paragraph = document.createElement('span');
-        heading.textContent = chapter.title;
-        paragraph.textContent = button.disabled ? 'Verrouillé' : chapter.intro;
-        button.append(heading, paragraph);
-        button.addEventListener('click', () => {
-          const launch = () => { closePanel(false); begin(index); };
-          if (storage.getSave()) requestConfirmation('Rejouer ce chapitre ?',
-            `Expédition en cours : ${formatSaveSummary(storage.getSave())}. Rejouer ${chapter.title} remplacera cette progression. Votre collection reste conservée. Vous pouvez exporter la campagne depuis Sauvegardes.`,
-            'Rejouer le chapitre', launch);
-          else launch();
-        });
-        grid.append(button);
-      });
-      box.append(grid);
-    } else if (kind === 'archives') {
-      title.textContent = 'Collection';
-      renderCollection(box);
-    } else if (kind === 'options') {
-      title.textContent = 'Options';
-      box.innerHTML = `
-        <nav class="options-tabs" role="tablist" aria-label="Catégories des options">${[['display', 'Image'], ['audio', 'Son'], ['access', 'Accessibilité'], ['controls', 'Jeu et commandes']].map(([key, label]) => `<button type="button" id="tab-${key}" role="tab" data-options-tab="${key}" aria-controls="options-${key}">${label}</button>`).join('')}</nav>
-        <section id="options-display" role="tabpanel" aria-labelledby="tab-display" data-options-section="display">
-          <label class="option-row"><span>Luminosité<output id="value-brightness" for="opt-brightness"></output></span><input id="opt-brightness" type="range" min=".7" max="1.6" step=".05" value="${profile.options.brightness}"></label>
-          <div class="calibration-preview" role="img" aria-label="Mire de luminosité : trois soleils de plus en plus clairs"><span>☼</span><span>☼</span><span>☼</span></div>
-          <p class="option-help">Réglez votre écran et la luminosité pour distinguer à peine le soleil central. Celui de droite doit rester visible. En pause, le temple reflète votre réglage ; la portée des lampes reste identique.</p>
-          <label class="option-row"><span>Champ de vision<output id="value-fov" for="opt-fov"></output></span><input id="opt-fov" type="range" min="55" max="85" value="${profile.options.fov}"></label>
-          <label class="option-row">Qualité du rendu<select id="opt-quality"><option value="auto">Automatique</option><option value="low">Économie · rendu Canvas</option><option value="high">Haute</option><option value="ultra">Cinématique</option></select></label>
-          <p class="option-help">Automatique adapte la résolution interne et le niveau de détail à votre appareil. Haute et Cinématique restent fixes et demandent une carte graphique récente.</p>
-        </section>
-        <section id="options-audio" role="tabpanel" aria-labelledby="tab-audio" data-options-section="audio">
-          <label class="option-row"><span>Volume<output id="value-volume" for="opt-volume"></output></span><input id="opt-volume" type="range" min="0" max="1" step=".05" value="${profile.options.volume}"></label>
-          ${[['effectsVolume', 'Effets et signaux'], ['ambienceVolume', 'Ambiance'], ['voiceVolume', 'Voix d’Aziz']].map(([key, label]) => `<label class="option-row"><span>${label}<output id="value-${key}" for="opt-${key}"></output></span><input id="opt-${key}" type="range" min="0" max="1" step=".05" value="${profile.options[key]}"></label>`).join('')}
-          ${[['subtitles', 'Sous-titres des voix'], ['voices', 'Voix françaises locales'], ['reduceDynamicRange', 'Réduire la dynamique des sons']].map(([key, label]) => `<label class="option-row">${label}<input id="opt-${key}" type="checkbox" ${profile.options[key] ? 'checked' : ''}></label>`).join('')}
-          <p id="voice-availability" class="option-help"></p>
-          <div class="save-actions"><button type="button" data-audio-preview="effects">Écouter les effets</button><button type="button" data-audio-preview="ambience">Écouter l’ambiance</button><button type="button" data-audio-preview="voice">Écouter Aziz</button></div>
-          <p id="audio-preview-status" class="option-help" role="status"></p>
-          <p class="option-help">Les indices restent lisibles sans son. Si aucune voix française locale n’est disponible, les répliques sont affichées. La préécoute conserve la partie en pause.</p>
-        </section>
-        <section id="options-access" role="tabpanel" aria-labelledby="tab-access" data-options-section="access">
-          ${[['directionCues', 'Repères directionnels textuels'], ['reduceMotion', 'Réduction des mouvements'], ['reduceFlashes', 'Réduire les flashs lumineux'], ['largeText', 'Texte agrandi'], ['highContrast', 'Contraste renforcé']].map(([key, label]) => `<label class="option-row">${label}<input id="opt-${key}" type="checkbox" ${profile.options[key] ? 'checked' : ''}></label>`).join('')}
-        </section>
-        <section id="options-controls" role="tabpanel" aria-labelledby="tab-controls" data-options-section="controls">
-          <label class="option-row"><span>Difficulté<small id="difficulty-description"></small></span><select id="opt-difficulty">${Object.entries(Data.DIFFICULTIES).map(([key, value]) => `<option value="${key}" ${profile.difficulty === key ? 'selected' : ''}>${value.name}</option>`).join('')}</select></label>
-          <label class="option-row"><span>Sensibilité<output id="value-sensitivity" for="opt-sensitivity"></output></span><input id="opt-sensitivity" type="range" min=".3" max="2" step=".1" value="${profile.options.sensitivity}"></label>
-          <p class="option-help" data-controls-help></p>
-          <p class="option-help">Manette : haut / bas pour parcourir, gauche / droite pour régler une valeur, A / Croix pour valider, B / Rond pour revenir.</p>
-          <h3>Commandes tactiles</h3>
-          <label class="option-row"><span>Taille des commandes<output id="value-touch-scale" for="opt-touch-scale"></output></span><input id="opt-touch-scale" type="range" min=".85" max="1.25" step=".05" value="${profile.options.touchScale}"></label>
-          <label class="option-row">Côté des actions<select id="opt-touch-side"><option value="right">Droite · déplacement à gauche</option><option value="left">Gauche · déplacement à droite</option></select></label>
-          <label class="option-row">Course tactile<select id="opt-touch-sprint"><option value="toggle">Appuyer pour activer / arrêter</option><option value="hold">Maintenir pour courir</option></select></label>
-          <p class="option-help">En mode bascule, un second appui sur COURIR arrête la course. La pause la désactive. Le déplacement, la visée et une action restent indépendants.</p>
-          <h3>Touches du clavier</h3>
-          <p class="option-help">Choisissez une action puis une touche simple. Les lettres correspondent aux positions physiques WASD / ZQSD. Échap reste disponible pour la pause et le retour des menus.</p>
-          <div class="binding-grid">${Object.entries(ACTIONS).map(([key, action]) => `<div class="binding-row"><span id="binding-label-${key}">${action.title}</span><button type="button" data-remap="${key}" aria-labelledby="binding-label-${key} binding-key-${key}" id="binding-key-${key}">${actionKeys(profile, key).map(keyLabel).join(' / ')}</button></div>`).join('')}</div>
-          <p id="binding-status" class="option-help" role="status"></p><button type="button" id="reset-bindings">Rétablir les touches d’origine</button>
-        </section>`;
-      $('#opt-quality').value = profile.options.quality;
-      $('#opt-touch-side').value = profile.options.touchSide;
-      $('#opt-touch-sprint').value = profile.options.touchSprint;
-      bindRemapping(box);
-      const updateDescription = () => {
-        $('#difficulty-description').textContent = Data.DIFFICULTIES[$('#opt-difficulty').value].description;
-        $('#value-volume').textContent = `${Math.round(profile.options.volume * 100)} %`;
-        for (const key of ['effectsVolume', 'ambienceVolume', 'voiceVolume', 'brightness']) $(`#value-${key}`).textContent = `${Math.round(profile.options[key] * 100)} %`;
-        const localVoice = audio.localVoice();
-        $('#voice-availability').textContent = localVoice ? `Voix locale : ${localVoice.name}` : 'Voix française locale indisponible · les répliques restent écrites.';
-        $('#value-fov').textContent = `${profile.options.fov}°`;
-        $('#value-sensitivity').textContent = `${profile.options.sensitivity.toFixed(1)}×`;
-        $('#value-touch-scale').textContent = `${Math.round(profile.options.touchScale * 100)} %`;
-      };
-      updateDescription();
-      box.querySelectorAll('[data-audio-preview]').forEach(button => {
-        button.onclick = () => {
-          if (button.dataset.audioPreview === 'voice' && !profile.options.voices) {
-            $('#audio-preview-status').textContent = 'Activez les voix françaises locales pour cette préécoute.';
-            return;
-          }
-          $('#audio-preview-status').textContent = 'Préécoute · votre progression reste en pause.';
-          if (!audio.preview(button.dataset.audioPreview)) $('#audio-preview-status').textContent = 'Audio indisponible sur cet appareil.';
-        };
-      });
-      const selectSection = key => {
-        cancelRemapping();
-        optionsSection = key;
-        box.querySelectorAll('[data-options-section]').forEach(section => { section.hidden = section.dataset.optionsSection !== key; });
-        box.querySelectorAll('[data-options-tab]').forEach(button => {
-          const selected = button.dataset.optionsTab === key;
-          button.setAttribute('aria-selected', String(selected));
-          button.tabIndex = selected ? 0 : -1;
-        });
-      };
-      box.querySelectorAll('[data-options-tab]').forEach(button => {
-        button.onclick = () => selectSection(button.dataset.optionsTab);
-        button.addEventListener('keydown', event => {
-          if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
-          event.preventDefault();
-          event.stopPropagation();
-          const tabs = [...box.querySelectorAll('[data-options-tab]')];
-          const index = tabs.indexOf(button);
-          const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : (index + (event.key === 'ArrowLeft' ? -1 : 1) + tabs.length) % tabs.length;
-          selectSection(tabs[next].dataset.optionsTab);
-          tabs[next].focus();
-        });
-      });
-      selectSection(optionsSection);
-      const updateOptions = () => {
-        const previousDifficulty = profile.difficulty;
-        profile.difficulty = $('#opt-difficulty').value;
-        if (game?.level && ['playing', 'paused'].includes(game.mode) && previousDifficulty !== profile.difficulty) {
-          game.trackDifficulty();
-          game.save(true);
-        }
-        profile.options.volume = +$('#opt-volume').value;
-        for (const key of ['effectsVolume', 'ambienceVolume', 'voiceVolume', 'brightness']) profile.options[key] = +$(`#opt-${key}`).value;
-        profile.options.sensitivity = +$('#opt-sensitivity').value;
-        profile.options.fov = +$('#opt-fov').value;
-        profile.options.quality = $('#opt-quality').value;
-        profile.options.touchScale = +$('#opt-touch-scale').value;
-        profile.options.touchSide = $('#opt-touch-side').value;
-        profile.options.touchSprint = $('#opt-touch-sprint').value;
-        for (const key of ['subtitles', 'voices', 'directionCues', 'reduceMotion', 'reduceFlashes', 'reduceDynamicRange', 'largeText', 'highContrast']) profile.options[key] = $(`#opt-${key}`).checked;
-        storage.saveProfile(profile);
-        applyOptions();
-        updateDescription();
-      };
-      box.querySelectorAll('input, select').forEach(element => {
-        element.addEventListener('change', updateOptions);
-        if (element.type === 'range') element.addEventListener('input', updateOptions);
-      });
-    } else if (kind === 'save') {
-      title.textContent = 'Sauvegardes';
-      if (game?.level && returnTo === 'pause') game.save(true);
-      const explanation = document.createElement('p');
-      explanation.textContent = 'Le dossier JSON conserve campagne, options, touches personnalisées, carnet, archives, succès et fins. Une collection sans campagne active peut aussi être transférée.';
-      const area = document.createElement('textarea');
-      area.id = 'save-json';
-      area.setAttribute('aria-label', 'Dossier de sauvegarde JSON');
-      area.className = 'save-area';
-      area.spellcheck = false;
-      area.value = storage.export();
-      const actions = document.createElement('div');
-      actions.className = 'save-actions';
-      actions.innerHTML = '<button id="copy-save">Copier</button><button id="download-save">Télécharger</button><label class="file-button">Choisir un fichier<input id="save-file" type="file" accept="application/json,.json"></label><button id="import-save" class="primary">Importer le JSON</button>';
-      const status = document.createElement('p');
-      status.id = 'save-status';
-      status.setAttribute('role', 'status');
-      box.append(explanation, area, actions, status);
-      if (storage.degraded) status.textContent = 'Stockage persistant indisponible: les données restent exportables pendant cette session.';
-      $('#copy-save').onclick = async () => {
-        try {
-          await navigator.clipboard.writeText(area.value);
-          status.textContent = 'Export copié.';
-        } catch {
-          area.select();
-          status.textContent = 'Texte sélectionné: copiez-le manuellement.';
-        }
-      };
-      $('#download-save').onclick = () => {
-        const url = URL.createObjectURL(new Blob([area.value], { type: 'application/json' }));
-        const link = document.createElement('a');
-        link.href = url;
-        link.download = `aziz-v1.2.0-${new Date().toISOString().slice(0, 10)}.json`;
-        link.click();
-        URL.revokeObjectURL(url);
-        status.textContent = 'Dossier de sauvegarde téléchargé.';
-      };
-      $('#save-file').onchange = async event => {
-        const file = event.target.files?.[0];
-        if (file) area.value = await file.text();
-      };
-      $('#import-save').onclick = () => {
-        try {
-          const importText = area.value;
-          const preview = storage.prepareImport(importText);
-          const commitImport = () => {
-            const imported = storage.import(importText);
-            Object.assign(profile, imported.profile);
-            if (!profile.achievements.includes('collection')) profile.achievements.push('collection');
-            storage.saveProfile(profile);
-            // Un ancien objet Game ne doit plus pouvoir réécrire la campagne importée.
-            if (game) { game.mode = 'title'; game.level = null; game.ritual = null; game.challenge = null; }
-            applyOptions();
-            showTitle();
-            openPanel('save');
-            $('#save-status').textContent = imported.save ? 'Campagne importée. Le bouton Continuer est prêt.' :
-              storage.getSave() ? 'Collection et options importées · campagne locale conservée.' : 'Collection et options importées.';
-          };
-          if (preview.save && storage.getSave()) requestConfirmation('Remplacer la campagne ?',
-            `Expédition locale : ${formatSaveSummary(storage.getSave())}. Le dossier importé reprend ${Data.CHAPTERS[preview.save.chapterIndex].title} et remplacera votre progression et votre collection locales. Annulez pour exporter d’abord votre sauvegarde actuelle.`,
-            'Importer ce dossier', commitImport);
-          else commitImport();
-        } catch (error) {
-          status.textContent = error.message;
-        }
-      };
-    } else if (kind === 'journal') {
-      title.textContent = 'Journal de l’expédition';
-      const chapter = game?.level;
-      const projector = game ? projectorState(game.aziz) : null;
-      const journalHint = Data.DIFFICULTIES[profile.difficulty].hints ? chapter?.hint : 'Le temple ne livre aucune directive dans cette difficulté.';
-      box.innerHTML = `
-        <div class="journal-lead"><p class="eyebrow">PLATEAU DE GIZEH · NOVEMBRE 1926 · EXPÉDITION FICTIONNELLE</p><h3>${chapter?.objective || 'Campagne'}</h3><p>${journalHint || 'Retrouvez les dix-huit relevés et gardez Aziz éveillé.'}</p></div>
-        <div class="journal-stats"><span>Progression <b>${game?.objectiveCount || 0}/${chapter?.target || 0}</b></span><span>Lien <b>${Math.ceil(projector?.link || 0)}%</b></span><span>Confiance <b>${Math.round(game?.aziz?.trust || 0)}</b></span><span>Corruption <b>${Math.round(game?.aziz?.corruption || 0)}</b></span></div>
-        <figure class="survey"><canvas id="survey" width="640" height="560" role="img"></canvas><figcaption id="survey-text"></figcaption></figure>
-        <div id="notebook"></div>
-        <h3>Doctrine de lumière</h3><p><b data-action-hint="signal"></b> : transmettre Soleil — Silence — Soleil et changer le projecteur. <b>Focalisé</b> charge et brûle; <b>Balayage</b> révèle; <b>Rempart</b> protège à courte portée. <b data-action-hint="call"></b> réveille Aziz mais produit un bruit puissant.</p>
-        <h3>Menaces relevées</h3><div id="threat-notes" class="panel-grid"></div>
-        <h3>Commandes</h3><p data-controls-help></p>`;
-      if (chapter) {
-        const seen = game.explored, target = chapter.objects.find(object => object.id === game.beam?.target);
-        const objects = chapter.objects.filter(object => object.type === chapter.kind && seen.has(Math.floor(object.y) * chapter.w + Math.floor(object.x)));
-        const text = `Relevé : ce que vous avez vu ou que le rayon a touché. ${target ? `Le rayon éclaire ${target.label}.` : game.beam?.target === 'exit' ? 'Le rayon atteint la sortie.' : 'Le rayon attend le prochain élément juste.'} Circuit : ${chapter.objects.filter(object => object.type === chapter.kind).map(object => `${object.label} ${object.done ? 'relié' : 'ouvert'}`).join(', ')}.`;
-        $('#survey-text').textContent = `${text} Trait doré : rayon. Violet : herse d’ombre. Flèche bleue : vous.`;
-        $('#survey').setAttribute('aria-label', text);
-        const brush = $('#survey').getContext('2d');
-        if (brush) Visuals.drawSurvey(brush, 640, 560, { level: chapter, seen, segments: game.beam?.segments || [], player: game.player, objects, target: game.beam?.target, conduits: chapter.conduits });
-      } else $('.survey').hidden = true;
-      renderNotebook($('#notebook'));
-      const notes = $('#threat-notes');
-      for (const [type, threat] of Object.entries(Data.THREATS)) {
-        const known = profile.notebook.includes(`threat:${type}`);
-        appendCard(notes, known ? threat.name : 'Présence inconnue', known ? threat.lesson : 'Pas encore observée.', !known);
-      }
-    }
-
-    refreshActionHints();
-    syncModalState();
-    requestAnimationFrame(() => { if ($$('.overlay.open').at(-1) === panel) $('[data-close]').focus(); });
-  }
-
-  function closePanel(restoreFocus = true) {
-    cancelRemapping();
-    const panel = $('#panel');
-    const returnTo = panel.dataset.returnTo;
-    if (restoreFocus && panel.dataset.parent) {
-      openPanel(panel.dataset.parent, returnTo);
-      return;
-    }
-    panel.classList.remove('open');
-    input.reset();
-    if (returnTo === 'prologue') {
-      showPrologue(true);
-    } else if (returnTo === 'pause' && game) {
-      game.mode = 'paused';
-      $('#pause-overlay').classList.add('open');
-      syncModalState();
-      $('[data-pause-action="resume"]').focus();
-    } else if (returnTo === 'game' && game) {
-      game.mode = 'playing';
-      audio.suspend(false);
-      syncModalState();
-      canvas.focus();
-    } else if (restoreFocus) {
-      syncModalState();
-      if (lastFocused?.isConnected && lastFocused.getClientRects().length) lastFocused.focus();
-      else $('[data-menu="campaign"]').focus();
-    }
-    syncModalState();
-  }
-
-  function trapFocus(event) {
-    if (event.key !== 'Tab') return;
-    const overlay = $$('.overlay.open').at(-1);
-    if (!overlay) return;
-    const focusable = [...overlay.querySelectorAll('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea, [href], [tabindex]:not([tabindex="-1"])')]
-      .filter(element => element.tabIndex !== -1 && element.getClientRects().length);
-    if (!focusable.length) return;
-    const first = focusable[0];
-    const last = focusable.at(-1);
-    if (event.shiftKey && document.activeElement === first) {
-      event.preventDefault();
-      last.focus();
-    } else if (!event.shiftKey && document.activeElement === last) {
-      event.preventDefault();
-      first.focus();
-    }
-  }
-
-  const uiGamepadHeld = new Map();
-  const uiGamepadEdge = (key, held) => {
-    const edge = held && !uiGamepadHeld.get(key);
-    uiGamepadHeld.set(key, held);
-    return edge;
-  };
-
-  function pollUiGamepad() {
-    const pad = connectedGamepad();
-    input.observeGamepad(pad);
-    const overlay = $$('.overlay.open').at(-1);
-    const root = overlay || ($('#title-screen').classList.contains('active') ? $('#title-screen') : null);
-    if (pad) {
-      const up = pad.buttons[12]?.pressed || (pad.axes[1] || 0) < -.6;
-      const down = pad.buttons[13]?.pressed || (pad.axes[1] || 0) > .6;
-      const left = pad.buttons[14]?.pressed || (pad.axes[0] || 0) < -.6;
-      const right = pad.buttons[15]?.pressed || (pad.axes[0] || 0) > .6;
-      const upEdge = uiGamepadEdge('up', up);
-      const downEdge = uiGamepadEdge('down', down);
-      const leftEdge = uiGamepadEdge('left', left);
-      const rightEdge = uiGamepadEdge('right', right);
-      let moveBack = upEdge || leftEdge;
-      let moveForward = downEdge || rightEdge;
-      const confirm = uiGamepadEdge('confirm', pad.buttons[0]?.pressed === true);
-      const cancel = uiGamepadEdge('cancel', pad.buttons[1]?.pressed === true);
-      const pause = uiGamepadEdge('pause', pad.buttons[9]?.pressed === true);
-      if (root) {
-        const focused = document.activeElement;
-        if ((leftEdge || rightEdge) && root.contains(focused)) {
-          const direction = rightEdge ? 1 : -1;
-          if (focused.matches('input[type="range"]')) {
-            if (direction > 0) focused.stepUp();
-            else focused.stepDown();
-            focused.dispatchEvent(new Event('change', { bubbles: true }));
-            moveBack = upEdge;
-            moveForward = downEdge;
-          } else if (focused.matches('select')) {
-            focused.selectedIndex = clamp(focused.selectedIndex + direction, 0, focused.options.length - 1);
-            focused.dispatchEvent(new Event('change', { bubbles: true }));
-            moveBack = upEdge;
-            moveForward = downEdge;
-          } else if (focused.matches('[role="tab"]')) {
-            const tabs = [...focused.parentElement.querySelectorAll('[role="tab"]')];
-            const next = tabs[(tabs.indexOf(focused) + direction + tabs.length) % tabs.length];
-            next.click();
-            next.focus();
-            moveBack = upEdge;
-            moveForward = downEdge;
-          }
-        }
-        const focusable = [...root.querySelectorAll('button:not([disabled]):not([hidden]),input:not([disabled]),select:not([disabled]),textarea,[tabindex]:not([tabindex="-1"])')]
-          .filter(element => element.tabIndex !== -1 && element.getClientRects().length);
-        if ((moveBack || moveForward) && focusable.length) {
-          const current = focusable.indexOf(document.activeElement);
-          const delta = moveBack ? -1 : 1;
-          focusable[(current < 0 ? 0 : current + delta + focusable.length) % focusable.length].focus();
-        }
-        if (confirm && root.contains(document.activeElement)) document.activeElement.click?.();
-        if (cancel || pause) {
-          if ($('#confirm-overlay').classList.contains('open')) closeConfirmation();
-          else if ($('#prologue-overlay').classList.contains('open')) $('#cancel-expedition').click();
-          else if ($('#panel').classList.contains('open')) closePanel();
-          else if ($('#pause-overlay').classList.contains('open')) game?.togglePause();
-          else if ($('#ending-overlay').classList.contains('open')) showTitle();
-        }
-      }
-    } else uiGamepadHeld.clear();
-    requestAnimationFrame(pollUiGamepad);
-  }
-
-  $$('.main-menu button[data-menu]').forEach(button => button.addEventListener('click', () => {
-    const action = button.dataset.menu;
-    if (action === 'new') showPrologue();
-    else if (action === 'continue') {
-      const save = storage.getSave();
-      if (save) begin(save.chapterIndex, save);
-    } else openPanel(action);
-  }));
-
-  $('#begin-expedition').onclick = () => {
-    profile.difficulty = expeditionDifficulty;
-    storage.saveProfile(profile);
-    storage.clear();
-    $('#prologue-overlay').classList.remove('open');
-    begin(0);
-  };
-  $('#cancel-expedition').onclick = () => {
-    $('#prologue-overlay').classList.remove('open');
-    openPanel('campaign');
-  };
-  $('#expedition-comfort').onclick = () => {
-    $('#prologue-overlay').classList.remove('open');
-    optionsSection = 'access';
-    openPanel('options', 'prologue');
-  };
-  $('#confirm-cancel').onclick = () => closeConfirmation();
-  $('#confirm-accept').onclick = () => closeConfirmation(true);
-  $('[data-close]').onclick = () => closePanel();
-  $('#panel').addEventListener('click', event => {
-    if (event.target === $('#panel')) closePanel();
-  });
-  $$('[data-pause-action]').forEach(button => button.onclick = () => {
-    const action = button.dataset.pauseAction;
-    if (action === 'resume') game.togglePause();
-    if (action === 'journal') openPanel('journal', 'pause');
-    if (['options', 'archives', 'save'].includes(action)) openPanel(action, 'pause');
-    if (action === 'checkpoint') {
-      requestConfirmation('Revenir au point de contrôle ?',
-        'La progression depuis ce point de contrôle sera perdue. Votre collection reste conservée.',
-        'Revenir au point de contrôle', () => {
-          $('#pause-overlay').classList.remove('open');
-          game.loadChapter(game.checkpoint.chapterIndex, game.checkpointState(), true);
-          game.mode = 'playing';
-          audio.suspend(false);
-          input.reset();
-          syncModalState();
-          canvas.focus();
-        });
-    }
-    if (action === 'title') showTitle();
-  });
-  $('#ending-return').onclick = showTitle;
-  addEventListener('resize', () => {
-    game?.resize(true);
-    if (game?.level && game.mode === 'paused') game.render();
-  });
-  addEventListener('beforeunload', () => {
-    if (game && ['playing', 'paused'].includes(game.mode)) game.save(true);
-  });
-  addEventListener('contextmenu', event => {
-    if ($('#game-screen').classList.contains('active')) event.preventDefault();
-  });
-  addEventListener('keydown', event => {
-    if (remappingAction) {
-      if (event.code === 'Tab') { cancelRemapping(); return; }
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      if (event.repeat) return;
-      if (event.code === 'Escape') { cancelRemapping(); return; }
-      const error = event.ctrlKey || event.metaKey || event.altKey ? 'Utilisez une touche simple, sans Ctrl, Alt ni commande système.' : remapBinding(profile, remappingAction, event.code);
-      if (error) { $('#binding-status').textContent = error; return; }
-      const title = ACTIONS[remappingAction].title;
-      storage.saveProfile(profile);
-      cancelRemapping(`${title} : ${keyLabel(event.code)}. Enregistré.`);
-      input.reset();
-      input.setDevice('keyboard');
-      refreshActionHints();
-      return;
-    }
-    if (event.repeat && (event.key === 'Escape' || actionKeys(profile, 'pause').includes(event.code))) {
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      return;
-    }
-    trapFocus(event);
-    if (event.key === 'Escape' && $('#confirm-overlay').classList.contains('open')) {
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      closeConfirmation();
-    } else if (event.key === 'Escape' && $('#prologue-overlay').classList.contains('open')) {
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      $('#cancel-expedition').click();
-    } else if (event.key === 'Escape' && $('#panel').classList.contains('open')) {
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      closePanel();
-    } else if ((event.key === 'Escape' || actionKeys(profile, 'pause').includes(event.code)) && game?.mode === 'paused' && $('#pause-overlay').classList.contains('open')) {
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      game.togglePause();
-    } else if (['ArrowUp', 'ArrowDown'].includes(event.key) && event.target?.matches?.('button')) {
-      const root = $$('.overlay.open').at(-1) || ($('#title-screen').classList.contains('active') ? $('#title-screen') : null);
-      if (root?.contains(event.target)) {
-        const focusable = [...root.querySelectorAll('button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea')]
-          .filter(element => element.tabIndex !== -1 && element.getClientRects().length);
-        const index = focusable.indexOf(event.target);
-        const next = (index + (event.key === 'ArrowDown' ? 1 : -1) + focusable.length) % focusable.length;
-        if (focusable[next]) { event.preventDefault(); focusable[next].focus(); }
-      }
-    }
-  }, true);
-  document.addEventListener('pointerlockchange', () => {
-    if (document.pointerLockElement !== canvas && game?.mode === 'playing' && input.lastDevice === 'mouse') game.togglePause();
-  });
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden && game?.mode === 'playing') game.togglePause();
-    audio.suspend(document.hidden || (game && game.mode !== 'playing'));
-  });
-  addEventListener('beforeinstallprompt', event => {
-    event.preventDefault();
-    deferredInstall = event;
-    $('#install-game').hidden = false;
-  });
-  $('#install-game').onclick = async () => {
-    if (!deferredInstall) return;
-    await deferredInstall.prompt();
-    deferredInstall = null;
-    $('#install-game').hidden = true;
-  };
-
-  // À l'écran-titre aussi, Aziz s'endort si personne ne lui parle ; le moindre geste rallume le projecteur.
-  let titleIdle = 0;
-  const tagline = $('.tagline'), taglineText = tagline.textContent;
-  setInterval(() => {
-    const title = $('#title-screen');
-    if (document.hidden || profile.options.reduceMotion || !title.classList.contains('active') || $$('.overlay.open').length) titleIdle = 0;
-    else if (++titleIdle === 14) {
-      title.classList.add('aziz-asleep');
-      tagline.textContent = '« Aziz ? … Aziz ! La lumière ! »';
-    }
-  }, 1000);
-  for (const type of ['pointermove', 'pointerdown', 'keydown']) addEventListener(type, () => {
-    titleIdle = 0;
-    if (!$('#title-screen').classList.contains('aziz-asleep')) return;
-    $('#title-screen').classList.remove('aziz-asleep');
-    tagline.textContent = taglineText;
-  }, { capture: true, passive: true });
-
-  applyOptions();
-  $$('[data-build-revision]').forEach(node => { node.textContent = window.AZIZ_RELEASE?.revision || 'révision locale'; });
-  updateContinueButton();
-  requestAnimationFrame(pollUiGamepad);
-  if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-    addEventListener('load', () => navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }).then(registration => {
-      const notifyUpdate = () => { if (registration.waiting && navigator.serviceWorker.controller) $('#update-ready').hidden = false; };
-      notifyUpdate();
-      registration.addEventListener('updatefound', () => {
-        registration.installing?.addEventListener('statechange', notifyUpdate);
-      });
-    }).catch(() => {}));
-  }
-  const testMode = new URLSearchParams(location.search).get('test');
-  if (testMode === 'game') begin(0);
-  else {
-    document.documentElement.dataset.testReady = 'true';
-    $(`[data-menu="${storage.getSave() ? 'continue' : 'campaign'}"]`).focus();
-  }
+  window.AZIZ_GAME = Object.freeze({ Game, ui });
 })();
