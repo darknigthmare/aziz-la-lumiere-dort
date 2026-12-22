@@ -268,8 +268,16 @@
       if (!level || !candidate.player || typeof candidate.player !== 'object') return null;
       const walkable = (x, y) => Number.isFinite(x) && Number.isFinite(y) && x >= 1 && y >= 1 &&
         x < level.w - 1 && y < level.h - 1 && level.grid[Math.floor(y)]?.[Math.floor(x)] === 0;
-      const playerX = walkable(candidate.player.x, candidate.player.y) ? candidate.player.x : level.start.x;
-      const playerY = walkable(candidate.player.x, candidate.player.y) ? candidate.player.y : level.start.y;
+      // Les plans ont été redessinés : une ancienne position murée rejoint la case libre la plus proche.
+      const nearestFree = (x, y) => {
+        let best = level.start, gap = Infinity;
+        if (x >= 1 && y >= 1 && x < level.w - 1 && y < level.h - 1) level.grid.forEach((row, cy) => row.forEach((value, cx) => {
+          const distance = Math.hypot(cx + .5 - x, cy + .5 - y);
+          if (value === 0 && distance < gap) { gap = distance; best = { x: cx + .5, y: cy + .5 }; }
+        }));
+        return best;
+      };
+      const { x: playerX, y: playerY } = walkable(candidate.player.x, candidate.player.y) ? candidate.player : nearestFree(candidate.player.x, candidate.player.y);
       const objectIds = new Set(level.objects.map(item => item.id));
       const completedIds = uniqueAllowed(candidate.completedIds, objectIds);
       const rawObjectStates = candidate.objectStates && typeof candidate.objectStates === 'object' ? candidate.objectStates : {};
@@ -609,7 +617,12 @@
       source.start();
     }
 
-    step(running) {
+    step(running, wading = false) {
+      if (wading) {
+        this.noise(.26, running ? .085 : .055, Math.random() * .4 - .2);
+        this.tone(running ? 420 : 330, .11, 'sine', .022, Math.random() * .3 - .15);
+        return;
+      }
       this.tone(running ? 88 : 72, .055, 'triangle', running ? .045 : .026, Math.random() * .3 - .15);
       this.noise(.035, running ? .028 : .014);
     }
@@ -995,6 +1008,7 @@
       this.objectiveComplete = this.objectiveCount >= this.level.target;
       this.elapsed = state?.elapsed || 0;
       this.pitch = 0;
+      this.wade = this.inWater(this.player.x, this.player.y) ? 1 : 0;
       this.roof = Atmosphere?.createRoof(this.level) || null;
       this.lastThunder = -1;
       this.campaignElapsed = state?.campaignElapsed || 0;
@@ -1153,7 +1167,11 @@
     }
 
     wall(x, y) {
-      return y < 0 || x < 0 || y >= this.level.h || x >= this.level.w || this.level.grid[Math.floor(y)]?.[Math.floor(x)] === 1;
+      return y < 0 || x < 0 || y >= this.level.h || x >= this.level.w || this.level.grid[Math.floor(y)]?.[Math.floor(x)] !== 0;
+    }
+
+    inWater(x, y) {
+      return this.level.water?.[Math.floor(y)]?.[Math.floor(x)] === 1;
     }
 
     movePlayer(nextX, nextY) {
@@ -1227,7 +1245,10 @@
       this.pitch = clamp(finite(this.pitch, 0) + look * this.profile.options.sensitivity, -.6, .75);
       // Sans souris, le regard revient à l'horizon pendant la marche.
       if (!look && magnitude > .08 && this.input.lastDevice !== 'mouse') this.pitch *= Math.exp(-dt * 1.4);
-      const speed = 2.08 * (running ? 1.58 : 1) * dt;
+      // Traverser un bassin raccourcit le chemin, mais ralentit et s'entend de plus loin.
+      const wading = this.inWater(this.player.x, this.player.y);
+      this.wade = finite(this.wade, 0) + ((wading ? 1 : 0) - finite(this.wade, 0)) * Math.min(1, dt * 6);
+      const speed = 2.08 * (running ? 1.58 : 1) * (wading ? .8 : 1) * dt;
       if (magnitude > .08) {
         this.movePlayer(
           this.player.x + (Math.cos(this.player.a) * forward + Math.cos(this.player.a + Math.PI / 2) * strafe) * speed,
@@ -1235,8 +1256,8 @@
         );
         this.stepClock -= dt;
         if (this.stepClock <= 0) {
-          this.audio.step(running);
-          this.emitNoise(running ? 6.2 : 2.5, running ? 1.1 : .45);
+          this.audio.step(running, wading);
+          this.emitNoise((running ? 6.2 : 2.5) * (wading ? 1.4 : 1), running ? 1.1 : .45);
           this.stepClock = running ? .31 : .56;
         }
       }
@@ -2224,8 +2245,9 @@
       const exitOpen = this.objectiveComplete && !(this.level.finale && this.level.enemies.some(enemy => enemy.type === 'pharaoh' && enemy.alive));
       objects.push({ ...this.level.exit, id: 'exit', type: 'exit', label: 'Passage',
         open: exitOpen, color: exitOpen ? '#fff0b0' : '#a78b58', enemy: false });
+      const decor = this.gpu ? (this.level.decor || []).map((item, index) => ({ ...item, id: `decor-${index}`, decor: true, color: '#6b5a3c', enemy: false })) : [];
       return [
-        ...objects,
+        ...objects, ...decor,
         ...this.level.enemies.filter(enemy => enemy.alive).map(enemy => ({ ...enemy, enemy: true }))
       ].map(sprite => {
         const dimensions = sprite.enemy ? Visuals.enemyMetrics(sprite.type) : Visuals.propMetrics(sprite.type);
@@ -2247,8 +2269,10 @@
         // Occlusion : trois lignes de vue suffisent à écarter les objets entièrement masqués.
         const side = sprite.dimensions.width * .6 / Math.max(.1, sprite.distance);
         const dx = sprite.x - this.player.x, dy = sprite.y - this.player.y;
-        sprite.hidden = ![0, -side, side].some(offset => this.hasLineOfSight(this.player.x, this.player.y, sprite.x - dy * offset, sprite.y + dx * offset));
-        sprite.glow = sprite.enemy ? 0 : sprite.type === 'exit' ? (sprite.open ? 1.3 : .12) : sprite.done ? .22 :
+        // Un décor occupe sa case : on vise sa face visible, pas son centre.
+        const near = sprite.decor ? Math.max(0, 1 - .74 / Math.max(.75, sprite.distance)) : 1;
+        sprite.hidden = ![0, -side, side].some(offset => this.hasLineOfSight(this.player.x, this.player.y, this.player.x + (dx - dy * offset) * near, this.player.y + (dy + dx * offset) * near));
+        sprite.glow = sprite.enemy || sprite.decor ? 0 : sprite.type === 'exit' ? (sprite.open ? 1.3 : .12) : sprite.done ? .22 :
           sprite.type === this.level.kind ? (sprite.active ? 1.4 : .5) : .12;
       }
       const image = this.gpu.render({
@@ -2262,6 +2286,36 @@
       if (!image) return false;
       this.ctx.drawImage(image, 0, 0);
       return true;
+    }
+
+    // Repli Canvas : bassins projetés au sol avant les murs, qui les masquent ensuite.
+    drawCanvasWater(context, camera, options) {
+      const cosine = Math.cos(this.player.a), sine = Math.sin(this.player.a), near = .12;
+      (this.level.water || []).forEach((row, y) => row.forEach((wet, x) => {
+        if (!wet || Math.hypot(x + .5 - this.player.x, y + .5 - this.player.y) > 10) return;
+        const corners = [[0, 0], [1, 0], [1, 1], [0, 1]].map(([dx, dy]) => {
+          const px = x + dx - this.player.x, py = y + dy - this.player.y;
+          return { depth: px * cosine + py * sine, side: py * cosine - px * sine };
+        });
+        const clipped = corners.flatMap((point, index) => {
+          const next = corners[(index + 1) % 4], out = point.depth >= near ? [point] : [];
+          if (point.depth >= near !== next.depth >= near) {
+            const ratio = (near - point.depth) / (next.depth - point.depth);
+            out.push({ depth: near, side: point.side + (next.side - point.side) * ratio });
+          }
+          return out;
+        });
+        if (clipped.length < 3) return;
+        context.beginPath();
+        clipped.forEach((point, index) => {
+          const scale = camera.focal / point.depth, sx = camera.width / 2 + point.side * scale, sy = camera.horizon + camera.eyeHeight * scale;
+          if (index) context.lineTo(sx, sy); else context.moveTo(sx, sy);
+        });
+        context.closePath();
+        const shimmer = options.reduceMotion ? 0 : Math.sin(this.elapsed * 1.7 + x * 1.9 + y * 2.7) * .06;
+        context.fillStyle = `rgba(52,108,104,${(.34 + shimmer).toFixed(3)})`;
+        context.fill();
+      }));
     }
 
     drawCanvasWorld(context, camera, projector, options) {
@@ -2284,6 +2338,7 @@
         context.stroke();
       }
 
+      this.drawCanvasWater(context, camera, options);
       const rays = Math.max(220, Math.min(width, this.profile.options.quality === 'low' ? 300 : Math.floor(500 * Math.min(1, width / 1000))));
       if (this.depth.length !== rays) this.depth = new Float32Array(rays);
       for (let index = 0; index < rays; index++) {
@@ -2356,6 +2411,7 @@
       const height = this.canvas.height;
       const options = this.profile.options;
       const camera = Visuals.createCamera(width, height, options.fov * Math.PI / 180, this.pitch);
+      camera.eyeHeight -= finite(this.wade, 0) * .11;
       const projector = projectorState(this.aziz);
       const shake = options.reduceMotion ? 0 : (100 - this.player.calm) / 100 * Math.sin(this.elapsed * 19) * 1.8;
       const gpu = this.gpuActive = this.renderGpu(camera, projector, options, shake);

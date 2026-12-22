@@ -36,8 +36,24 @@ AZIZ n'embarque ni Lumen, ni Nanite, ni Unreal Engine.
   des objets selon leur taille à l'écran, objets masqués ou minuscules ignorés.
 - **Résolution.** Le monde est calculé à une résolution interne puis reconstruit par
   accumulation temporelle. En Automatique, le régulateur ajuste résolution et palier.
-- **Objets et menaces.** Volumes signés éclairés comme le décor. Ils font face au
-  joueur, sauf pylône, cloche, écho et bidon, afin que cadrans et repères restent lisibles.
+- **Objets et menaces.** Volumes signés éclairés comme le décor, modelés dans le code :
+  visages, mains, drapés, pattes articulées, hiéroglyphes gravés, dorure et laque usées.
+  Le micro-relief n'est calculé que près du joueur. Ils font face au joueur, sauf pylône,
+  cloche, écho, bidon et décors, afin que cadrans et repères restent lisibles. Trois
+  décors s'y ajoutent sans être interactifs : gardien-chacal, sarcophage, vases canopes.
+- **Eau.** Bassins creusés dans la géométrie (margelle, marche, fond). Une simulation
+  d'ondes sur grille réagit aux pas, aux menaces, à la pluie et aux gouttes. La surface
+  combine réfraction, absorption selon l'épaisseur, reflets de l'image puis reflets
+  tracés, Fresnel et poussière de rive ; les caustiques éclairent le fond et les murs.
+- **Colonnes.** Fûts papyriformes tracés avec les murs ; elles arrêtent lumière et regard.
+
+## Plans des chapitres
+
+Les six cartes sont dessinées à la main dans `PLANS` (`src/data.js`), une lettre par
+case. Dimensions, entrée, sortie et identifiants restent ceux des sauvegardes. Une
+position enregistrée devenue un mur est déplacée vers la case libre la plus proche.
+Aucun objectif, archive ou sortie n'oblige à traverser l'eau. En Canvas, les bassins
+sont des surfaces planes ; colonnes et décors y sont des blocs de mur.
 
 ## Récit et brèches
 
@@ -54,6 +70,7 @@ est facultatif : aucune interaction n'en dépend.
 ## Vérification et limites
 
 `tests/atmosphere.test.mjs` couvre météo, brèches, régulateur, bascule et sauvegarde.
+`tests/level-design.test.mjs` couvre plans, accès à pied sec, boucles et eau.
 Les shaders ont été compilés et les images contrôlées dans Chromium avec un GPU
 logiciel (SwiftShader). La fluidité sur cartes graphiques et téléphones réels, ainsi
 que Safari et Firefox, **n'ont pas été mesurés**.

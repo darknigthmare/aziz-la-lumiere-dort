@@ -78,7 +78,7 @@
       gl.bindVertexArray(gl.createVertexArray());
       gl.disable(gl.DITHER);
       for (const [name, source] of Object.entries({ panorama: Shaders.PANORAMA, noise: Shaders.NOISE, surface: Shaders.SURFACE, gi: Shaders.GI,
-        scene: Shaders.SCENE, volume: Shaders.VOLUME, temporal: Shaders.TEMPORAL, bloom: Shaders.BLOOM, final: Shaders.FINAL, viewmodel: Shaders.VIEWMODEL })) this.compile(name, Shaders.FULLSCREEN, source);
+        scene: Shaders.SCENE, waves: Shaders.WAVES, water: Shaders.WATER, volume: Shaders.VOLUME, temporal: Shaders.TEMPORAL, bloom: Shaders.BLOOM, final: Shaders.FINAL, viewmodel: Shaders.VIEWMODEL })) this.compile(name, Shaders.FULLSCREEN, source);
       this.glyphs = this.texture(gl.TEXTURE_2D, gl.RGBA8, 1024, 1024, { mips: true, linear: true });
       gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, drawGlyphs());
       gl.generateMipmap(gl.TEXTURE_2D);
@@ -284,10 +284,16 @@
       if (this.levelKey === level) return;
       this.levelKey = level;
       const { gl } = this;
-      for (const texture of [this.map, this.roof]) if (texture) gl.deleteTexture(texture);
+      for (const texture of [this.map, this.roof, this.pool]) if (texture) gl.deleteTexture(texture);
       gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
       this.map = this.texture(gl.TEXTURE_2D, gl.R8, level.w, level.h);
-      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, level.w, level.h, gl.RED, gl.UNSIGNED_BYTE, Uint8Array.from(level.grid.flat(), cell => cell ? 255 : 0));
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, level.w, level.h, gl.RED, gl.UNSIGNED_BYTE, Uint8Array.from(level.grid.flat(), cell => [0, 255, 128, 0][cell]));
+      const pool = Atmosphere.createPool(level);
+      this.poolCells = pool.cells;
+      this.pool = this.texture(gl.TEXTURE_2D, gl.R8, pool.width, pool.height, { linear: true });
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, pool.width, pool.height, gl.RED, gl.UNSIGNED_BYTE, pool.data);
+      this.columns = level.grid.flatMap((row, y) => row.flatMap((cell, x) => cell === 2 ? [{ x: x + .5, y: y + .5 }] : []));
+      this.wakes = new Map(); this.sinks = {}; this.wavesTime = null; this.wavesFresh = true;
       const roof = Atmosphere.createRoof(level);
       this.roof = this.texture(gl.TEXTURE_2D, gl.RG8, roof.width, roof.height, { linear: true });
       gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, roof.width, roof.height, gl.RG, gl.UNSIGNED_BYTE, roof.data);
@@ -297,7 +303,7 @@
       this.giWarm = 24;
       this.reset = true;
       // Les familles visibles dans cette zone passent en premier.
-      const order = [...level.objects.map(object => object.type), 'exit', ...level.enemies.map(enemy => enemy.type)].map(Shaders.family);
+      const order = [...level.objects.map(object => object.type), 'exit', ...(level.decor || []).map(item => item.type), ...level.enemies.map(enemy => enemy.type)].map(Shaders.family);
       this.required = [...new Set(order)];
       for (const type of this.required) if (!this.programs.has(`object:${type}`)) this.compile(`object:${type}`, Shaders.OBJECT_VERTEX, Shaders.objectShader(type));
     }
@@ -334,6 +340,32 @@
       return { uSkyA: targets[0].texture, uSkyB: targets[1].texture, uSkyMix: mix };
     }
 
+    // Ondes à pas fixe. Les êtres qui traversent l'eau poussent la surface devant eux.
+    updateWaves(state, weather, calm) {
+      const { level, player, sprites, elapsed } = state, { gl } = this;
+      const targets = ['wavesA', 'wavesB'].map(name => this.target(name, level.w * 16, level.h * 16));
+      if (this.wavesFresh) {
+        for (const target of targets) { gl.bindFramebuffer(gl.FRAMEBUFFER, target.framebuffer); gl.disable(gl.SCISSOR_TEST); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); }
+        this.wavesFresh = false; this.wavesIndex = 0;
+      }
+      const previous = this.wavesTime ?? elapsed, steps = calm ? 0 : Math.min(4, Math.round((elapsed - previous) * 60));
+      if (steps > 0 || this.wavesTime === null) this.wavesTime = elapsed;
+      const drops = [];
+      for (const body of [{ id: 'player', x: player.x, y: player.y }, ...sprites.filter(sprite => sprite.enemy)]) {
+        const last = this.wakes.get(body.id);
+        if (steps > 0 || !last) this.wakes.set(body.id, { x: body.x, y: body.y });
+        const speed = last ? Math.min(.2, Math.hypot(body.x - last.x, body.y - last.y)) : 0;
+        if (speed > .002 && drops.length < 8 && level.water?.[Math.floor(body.y)]?.[Math.floor(body.x)]) drops.push(body.x, body.y, body.type === 'scarabs' ? .10 : .17, Math.min(.03, speed * .4));
+      }
+      const packed = new Float32Array(32); packed.set(drops.slice(0, 32));
+      for (let step = 0; step < steps; step++) {
+        const from = targets[this.wavesIndex], to = targets[1 - this.wavesIndex];
+        this.draw('waves', { uPrev: from.texture, uDrops: packed, uDropN: Math.min(8, drops.length / 4), uSeed: (this.frame * 4 + step) % 997, uDrip: .00012, uRain: weather.rain }, to);
+        this.wavesIndex = 1 - this.wavesIndex;
+      }
+      return targets[this.wavesIndex].texture;
+    }
+
     ready() {
       return !this.failed && this.compiling.length === 0;
     }
@@ -368,19 +400,22 @@
       const unstable = !still && projector.link < 28 && Math.floor(elapsed * 9) % 5 === 0 ? .25 : 1;
       const phase = this.frame % 16 + 1, halton = base => { let f = 1, r = 0, i = phase; while (i) { f /= base; r += f * (i % base); i = Math.floor(i / base); } return r - .5; };
       const jitter = [halton(2), halton(3)];
-      const occluders = state.sprites.filter(sprite => sprite.type !== 'exit' && sprite.type !== 'door' && sprite.distance < 8).sort((a, b) => a.distance - b.distance).slice(0, 10);
+      const occluders = state.sprites.filter(sprite => sprite.type !== 'exit' && sprite.type !== 'door' && sprite.distance < 8).sort((a, b) => a.distance - b.distance).slice(0, 7);
+      const columns = this.columns.map(item => ({ ...item, distance: Math.hypot(item.x - player.x, item.y - player.y), dimensions: { width: .74, height: 1.2 } }))
+        .filter(item => item.distance < 6).sort((a, b) => a.distance - b.distance).slice(0, 10 - occluders.length);
+      occluders.push(...columns);
       const pack = (items, map) => { const array = new Float32Array(items); return map(array), array; };
       const glows = state.sprites.filter(sprite => sprite.glow).sort((a, b) => a.distance - b.distance).slice(0, 8);
       this.shared = {
         ...sky, uMoonDir: moonDir, uSunDir: sunDir, uMoonColor: moonColor, uBolt: [still ? 0 : lightning.intensity, lightning.azimuth, lightning.id % 97, 0],
-        uDust: weather.dust, uTime: calm ? 0 : elapsed % 3600, uNoise: this.noise, uMoonT: (1 - weather.cover * .55) * (1 - weather.dust * .55),
-        uCam: cam, uFwd: forward, uView: [width, height, camera.focal, camera.horizon], uGrid: [level.w, level.h], uMap: this.map, uRoof: this.roof, uRoofOpen: this.roofOpen, uJitter: jitter,
+        uDust: weather.dust, uTime: calm ? 0 : elapsed % 3600, uNoise: this.noise, uGlyph: this.glyphs, uMoonT: (1 - weather.cover * .55) * (1 - weather.dust * .55),
+        uCam: cam, uFwd: forward, uView: [width, height, camera.focal, camera.horizon], uGrid: [level.w, level.h], uMap: this.map, uRoof: this.roof, uPool: this.pool, uPoolOn: this.poolCells.length ? 1 : 0, uRoofOpen: this.roofOpen, uJitter: jitter,
         uLamp: [player.lampOn && player.battery > 0 ? flicker * (.72 + .28 * Math.min(1, player.battery / 35)) : 0, 0, 0, 0],
         uProj: [projector.online ? projector.link / 100 * projector.power * unstable * 1.05 : 0, projector.cone, projector.range, 0], uProjTint: [...linear(projector.tint), 1],
         uAim: [forward[0] / norm, forward[1] / norm, slope / norm],
         uLampPos: [cam[0] - forward[1] * .17 + forward[0] * .05, cam[1] + forward[0] * .17 + forward[1] * .05, .47], uProjPos: [cam[0] - forward[0] * .1, cam[1] - forward[1] * .1, 1.02],
         uFlash: still ? 0 : Math.min(1, state.flashTime * 4), uOccN: occluders.length, uGlowN: glows.length,
-        uOcc: pack(40, a => occluders.forEach((s, i) => a.set([s.x, s.y, Math.min(.24, s.dimensions.width * .42), s.dimensions.height], i * 4))),
+        uOcc: pack(40, a => occluders.forEach((s, i) => a.set([s.x, s.y, Math.min(.31, s.dimensions.width * .42), s.dimensions.height], i * 4))),
         uGlow: pack(32, a => glows.forEach((s, i) => a.set([s.x, s.y, s.dimensions.height * .62, 5], i * 4))),
         uGlowColor: pack(24, a => glows.forEach((s, i) => a.set(linear(s.color).map(value => value * s.glow), i * 3))),
         uMatA: material.a, uMatB: material.b, uWet: weather.wetness, uRain: weather.rain, uSand: weather.dust, uDetail: tier.detail, uContrast: options.highContrast ? 3.2 : 1,
@@ -412,9 +447,17 @@
       for (const sprite of state.sprites) if (!this.drawObject(sprite, state, tier, scene, factor)) this.stats.culled++;
       gl.disable(gl.DEPTH_TEST);
 
+      // Eau : seulement si un bassin peut se trouver dans le champ.
+      let surface = scene;
+      if (this.poolCells.length) {
+        const waves = this.updateWaves(state, weather, calm);
+        const inView = this.poolCells.some(cell => { const dx = cell.x - cam[0], dy = cell.y - cam[1]; return dx * forward[0] + dy * forward[1] > -1 && dx * dx + dy * dy < 400; });
+        if (inView) { surface = this.target('water', w, h); this.draw('water', { uScene: scene.texture, uWaves: waves }, surface); }
+      }
+
       // 3. Brume, faisceaux, pluie et poussière.
       const volume = this.target('volume', w, h);
-      this.draw('volume', { uScene: scene.texture, uSteps: tier.steps, uFogDensity: .018 + weather.fog * .06, uParticles: calm ? 0 : 1 }, volume);
+      this.draw('volume', { uScene: surface.texture, uSteps: tier.steps, uFogDensity: .018 + weather.fog * .06, uParticles: calm ? 0 : 1 }, volume);
 
       // 4. Accumulation temporelle à la résolution de sortie.
       const history = this.target(`history${this.frame & 1}`, width, height), output = this.target(`history${1 - (this.frame & 1)}`, width, height);
@@ -445,16 +488,20 @@
       if (sprite.hidden || sprite.scale * dimensions.height * factor < 2) return false;
       const type = Shaders.family(sprite.type), padX = sprite.scale * (dimensions.width * .22 + .05), padY = sprite.scale * (dimensions.height * .14 + .05);
       const x = value => value / camera.width * 2 - 1, y = value => 1 - value / camera.height * 2;
+      // Une menace descend dans le bassin au lieu de marcher sur l'eau.
+      const wading = sprite.enemy && state.level.water?.[Math.floor(sprite.y)]?.[Math.floor(sprite.x)] ? .16 : 0;
+      const sunk = (this.sinks[sprite.id] ?? wading) + (wading - (this.sinks[sprite.id] ?? wading)) * .12;
+      if (sprite.enemy) this.sinks[sprite.id] = sunk;
       const radial = ['pylon', 'bell', 'echo', 'oil'].includes(type);
       const pixels = sprite.scale * dimensions.height * factor;
       // LOD : le nombre de pas suit la taille à l'écran, les détails secondaires disparaissent au loin.
-      const steps = Math.round(Math.max(24, Math.min(tier.objectSteps, 20 + pixels * .28)));
+      const steps = Math.round(Math.max(28, Math.min(tier.objectSteps * 1.2, 24 + pixels * .32)));
       this.draw(`object:${type}`, {
-        uRect: [x(sprite.left - padX), y(sprite.baseY + padY), x(sprite.right + padX), y(sprite.top - padY)],
-        uObject: [sprite.x, sprite.y, 0, 0], uHeight: dimensions.height, uRadius: Math.hypot(dimensions.width * .62, dimensions.height * .5, type === 'jackal' ? .3 : 0) + .05,
-        uYaw: radial ? sprite.x * 1.7 : Math.atan2(player.y - sprite.y, player.x - sprite.x), uAccent: linear(sprite.enemy ? '#a8602c' : sprite.color),
+        uRect: [x(sprite.left - padX), y(sprite.baseY + padY + sprite.scale * sunk), x(sprite.right + padX), y(sprite.top - padY)],
+        uObject: [sprite.x, sprite.y, -sunk, 0], uHeight: dimensions.height, uRadius: Math.hypot(dimensions.width * .62, dimensions.height * .5, type === 'jackal' ? .34 : sprite.decor ? .30 : 0) + .05,
+        uYaw: Number.isFinite(sprite.facing) ? sprite.facing : radial ? sprite.x * 1.7 : Math.atan2(player.y - sprite.y, player.x - sprite.x), uAccent: linear(sprite.enemy ? '#a8602c' : sprite.color),
         uS0: [sprite.orientation || 0, sprite.revealed ? sprite.targetOrientation || 0 : -1, sprite.done && !['archive', 'oil', 'flash'].includes(sprite.type) ? 1 : 0, sprite.active ? 1 : 0],
-        uS1: [sprite.progress || 0, !sprite.done && sprite.attempts > 0 && sprite.orientation !== sprite.targetOrientation ? 1 : 0, sprite.open || (sprite.type === 'door' && (sprite.done || sprite.used)) ? 1 : 0, options.reduceMotion ? 0 : state.elapsed % 3600],
+        uS1: [sprite.progress || 0, !sprite.done && sprite.attempts > 0 && sprite.orientation !== sprite.targetOrientation ? 1 : 0, sprite.open || (sprite.type === 'door' && (sprite.done || sprite.used)) || ['chase', 'investigate'].includes(sprite.state) ? 1 : 0, options.reduceMotion ? 0 : state.elapsed % 3600],
         uLegible: options.highContrast ? 4 : 1, uEye: sprite.state === 'stunned' ? 1 : 0, uObjectSteps: steps, uDetail: pixels > 60 ? tier.detail : 0
       }, scene, { vertices: 4 });
       return true;

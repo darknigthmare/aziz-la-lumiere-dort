@@ -104,7 +104,19 @@ function scene(level, player = { x: 1.5, y: 3.5, a: 0 }) {
 
 test('WD-045 : le miroir excentré reste dessiné devant un mur plus éloigné', () => {
   const level = structuredClone(Data.CHAPTERS[1]);
-  level.objects = level.objects.filter(object => object.id === 'miroirs-objective-4');
+  // Géométrie relevée lors du défaut, conservée ici depuis que le plan a été redessiné.
+  const plan = ['1111111111111111111111111',
+    '1000000000000000000000001',
+    '1001101101000011101011101',
+    '1000000000000000000000001',
+    '1001000011101111101111101',
+    '1000000000000001000100001',
+    '1000001110101111100111001',
+    '1000000000000000000000001',
+    '1011101111100111101111001',
+    '1001000000000000000000001'];
+  level.grid = plan.map(row => [...row].map(Number)); level.h = plan.length;
+  level.objects = level.objects.filter(object => object.id === 'miroirs-objective-4').map(object => ({ ...object, x: 1.5, y: 7.5 }));
   level.enemies = [];
   const game = scene(level, { x: 7.5, y: 3.5, a: 2.0535900500422257 });
   assert.equal(game.hasLineOfSight(7.5, 3.5, 1.5, 7.5), true);

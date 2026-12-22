@@ -18,8 +18,9 @@ Production : [aziz-la-lumiere-dort.vercel.app](https://aziz-la-lumiere-dort.verc
 - 89 objets et mécanismes interactifs.
 - 6 familles de menaces avec vitesse, résistance et comportement propres.
 - 18 archives, 16 succès locaux, 4 fins et 3 difficultés.
-- Moteur WebGL2 autonome : ciel et nuages volumétriques, météo évolutive, éclairage indirect dynamique, brume et faisceaux, matériaux diffusés en flux, objets et menaces en volume. Voir [RENDERING.md](docs/RENDERING.md).
+- Moteur WebGL2 autonome : ciel et nuages volumétriques, météo évolutive, éclairage indirect dynamique, brume et faisceaux, matériaux diffusés en flux, eau simulée, objets et menaces en volume. Voir [RENDERING.md](docs/RENDERING.md).
 - Rendu Canvas 2,5D d’origine conservé en repli automatique, cartes entièrement connectées, collisions, occlusion lumineuse et silhouettes propres aux menaces.
+- Six plans dessinés à la main : salles à colonnes, bassins, boucles d’évitement et indices placés avant les énigmes.
 - Trois modes de projecteur — Balayage, Focalisé et Rempart — avec lien, stabilité, synchronisation et corruption d’Aziz.
 - Six IA distinctes : immobilité sous faisceau, drain de lampe, chasse au bruit, angles morts, faux appels et boss conditionnel.
 - Énigmes dédiées par chapitre : canalisation, alignement, séquences, reconnaissance de souvenirs et ordre rituel.

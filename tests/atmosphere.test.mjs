@@ -80,13 +80,23 @@ test('Régulateur : dégrade sous charge, se replie en dernier recours et respec
 });
 
 test('Rendu 3D : chaque famille du contrat possède son volume', () => {
-  const types = new Set(['exit', ...Data.CHAPTERS.flatMap(level => [...level.objects, ...level.enemies].map(entity => entity.type))]);
+  const types = new Set(['exit', ...Data.CHAPTERS.flatMap(level => [...level.objects, ...level.enemies, ...level.decor].map(entity => entity.type))]);
   for (const type of types) {
     const family = Shaders.family(type);
     assert.ok(type === family || ['door', 'exit'].includes(type), `${type} utilise un repli`);
     const source = Shaders.objectShader(family);
     assert.equal(source.split('{').length, source.split('}').length, type);
     assert.ok(source.startsWith('#version 300 es'));
+  }
+});
+
+test('Bassins : le champ de rive dépasse la moitié dans l’eau, jamais au sec', () => {
+  for (const level of Data.CHAPTERS) {
+    const pool = Atmosphere.createPool(level), scale = pool.width / level.w;
+    level.water.forEach((row, y) => row.forEach((wet, x) => {
+      const value = pool.data[Math.floor((y + .5) * scale) * pool.width + Math.floor((x + .5) * scale)];
+      assert.equal(value > 127, wet === 1, `${level.id} ${x},${y}`);
+    }));
   }
 });
 

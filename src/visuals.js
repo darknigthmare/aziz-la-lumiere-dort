@@ -15,7 +15,9 @@
     seal: metric(.42, .64), mirror: metric(.48, .84), echo: metric(.58, .58),
     memory: metric(.46, .68), pylon: metric(.42, 1.02), finalMirror: metric(.70, 1.04),
     bell: metric(.38, .48), door: metric(.76, 1.10), inscription: metric(.60, .50),
-    exit: metric(.88, 1.16), fallback: metric(.40, .48)
+    exit: metric(.88, 1.16),
+    // Décors pleins du rendu WebGL2 ; le repli Canvas les dessine comme des blocs de mur.
+    guardian: metric(.96, 1.12), sarcophagus: metric(.72, 1.14), jars: metric(.84, .66), fallback: metric(.40, .48)
   });
   // Les anciennes silhouettes des menaces sont conservées avec un pivot au sol.
   const ENEMIES = Object.freeze({

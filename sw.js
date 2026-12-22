@@ -3,8 +3,8 @@
 // BEGIN GENERATED RELEASE
 const RELEASE = {
   "version": "1.2.0",
-  "revision": "r6-b3e2e762b20f",
-  "fingerprint": "b3e2e762b20ffbe222bfff18bff57819791e0e2e3f1bea759a2b5017be02eb6a",
+  "revision": "r6-b4508c97e2df",
+  "fingerprint": "b4508c97e2df0d3f0dc167ea50857bdc5a5c52a6031038884f08d1dfc9ab5a24",
   "files": [
     {
       "url": "/assets/aziz-giza-1926-keyart.webp",
@@ -40,15 +40,15 @@ const RELEASE = {
     },
     {
       "url": "/src/atmosphere.js",
-      "sha256": "815be934498230c3e103b5ffa18b16f418e0b2d2b215d403f0027bcecf0ee40d"
+      "sha256": "acd4f68db1e26744ad1c2e5ca9cf6781ac422dc95409d100dccb8799746295dd"
     },
     {
       "url": "/src/data.js",
-      "sha256": "6d8911550e7b442df59b6ce5cbebb2003cbe2f31f36f325bf92472a441fde9eb"
+      "sha256": "ab08badea2720176d75cb0048cfcde168410f86bcf0a1c9ba2b57b14003f7f45"
     },
     {
       "url": "/src/game.js",
-      "sha256": "6d090362dc0db253f16492c55f0830a7014fc5536d162ac66b07536b96e43631"
+      "sha256": "82685cd6fd4cc9d10cff3649c128fe5c0cfdca1030a2704e86f6e58b58237690"
     },
     {
       "url": "/src/mechanics.js",
@@ -56,15 +56,15 @@ const RELEASE = {
     },
     {
       "url": "/src/release.js",
-      "sha256": "0b1b82c7503b596b1d325385ad23d55d5bd6ac41cbe146b1eedc969e01548744"
+      "sha256": "5dcf953e725e890249e120ad21da1048a14a662db20a1e0cbe7e7c3fd3b34c3b"
     },
     {
       "url": "/src/renderer.js",
-      "sha256": "3085aef759bc7cb046bc430dff253df80519f72036e242187facff376625094a"
+      "sha256": "9da5cc90c14ef377e4020a1a1126babd5512396b8461a4c5cef26bc7039a22e8"
     },
     {
       "url": "/src/shaders.js",
-      "sha256": "93d89b16a811bd57cd38542cf2c60a7f7a02948d1cb445e22e51b69dd35dabb9"
+      "sha256": "318eb293daa3bab1cd2850f4db49a03a2176d368c30a0c83e152c116cc3b2125"
     },
     {
       "url": "/src/styles.css",
@@ -72,7 +72,7 @@ const RELEASE = {
     },
     {
       "url": "/src/visuals.js",
-      "sha256": "cf8ccf0c87c526bc075b7ab92e214a78d4946c25bc458a04775373bae2216f69"
+      "sha256": "8e00c96478251ebd09885900c27142d9d9729922e8bb12c2a71ade559396d267"
     }
   ]
 };

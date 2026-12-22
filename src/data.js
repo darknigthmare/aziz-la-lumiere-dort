@@ -60,54 +60,197 @@
   ];
 
   function rng(seed){let s=seed>>>0;return()=>{s^=s<<13;s^=s>>>17;s^=s<<5;return(s>>>0)/4294967296;};}
-  function shuffle(values,random){for(let i=values.length-1;i>0;i--){const j=Math.floor(random()*(i+1));[values[i],values[j]]=[values[j],values[i]];}return values;}
-  function reachableCells(grid,start){
-    const h=grid.length,w=grid[0].length,seen=new Set(),queue=[[Math.floor(start.x),Math.floor(start.y)]],cells=[];
-    while(queue.length){const [x,y]=queue.shift(),key=`${x}:${y}`;if(seen.has(key)||x<1||y<1||x>=w-1||y>=h-1||grid[y][x]!==0)continue;seen.add(key);cells.push({x:x+.5,y:y+.5});queue.push([x+1,y],[x-1,y],[x,y+1],[x,y-1]);}
-    return cells;
-  }
+  /* Plans dessinés à la main, une architecture par chapitre.
+   * # mur, O colonne, ~ bassin, G gardien, T sarcophage, J vases · @ départ, X sortie
+   * 1-5 objectifs, A-C archives, o huile, f magnésium, b cloche, i inscription, d seuil, v-z menaces.
+   * Entrées, sorties, dimensions et identifiants restent ceux des sauvegardes v1.2.0. */
+  const PLANS={
+    noms:[
+      '#######################',
+      '#@......#.........#..A#',
+      '#.......#..O...O..#...#',
+      '#...i...d.............#',
+      '#.......#..O...O..#...#',
+      '#..O.O..#.........#.f.#',
+      '#.......####...####...#',
+      '###.######.......###.##',
+      '#......#.........#....#',
+      '#.b....O.~~~~~~~.O..1.#',
+      '#......O.~~~~~~~.O....#',
+      '####.###.~~~G~~~.###.##',
+      '#......O.~~~~~~~.O....#',
+      '#..2...O.~~~~~~~.O..v.#',
+      '#......#.........#....#',
+      '#.w....###..O..###..o.#',
+      '##.#####.........####.#',
+      '#...#....O...O....#...#',
+      '#.B.#..x.........b#.f.#',
+      '#...d....O...O........#',
+      '#...#.............#...#',
+      '#.J.#..C....i.o...#.X.#',
+      '#######################'
+    ],
+    miroirs:[
+      '#########################',
+      '#@..........#...........#',
+      '#...i.......#..O..O..O..#',
+      '#..O..O..O..............#',
+      '#...........#..O..O..O..#',
+      '#...........#.........1.#',
+      '####.#########.#####.####',
+      '#A....#...........#....f#',
+      '#.....#.~~~~~~~~~.#.....#',
+      '#..4....~~~~~~~~~....v..#',
+      '#.....#.~~~~~~~~~.#.....#',
+      '#.o...#...........#.....#',
+      '##.####O....G....O####.##',
+      '#.....#...........#..b..#',
+      '#.....#.~~~~~~~~~.#.....#',
+      '#.b.....~~~~~~~~~.......#',
+      '#.....#.~~~~~~~~~.#.....#',
+      '#....B#.....w.....#..2..#',
+      '###.#######...#######.###',
+      '#...........d...........#',
+      '#..O..O..O.....O..O..O..#',
+      '#.3........#.#........o.#',
+      '#..O..O..O.#x#.O..O..O..#',
+      '#....f.....#C#....J...X.#',
+      '#########################'
+    ],
+    voix:[
+      '###########################',
+      '#@.......#.......#.......A#',
+      '#........#..O.O..#........#',
+      '#..O.i....................#',
+      '#........#..O.O..#..O.....#',
+      '###.######.......####.#####',
+      '#.......##..f..##.........#',
+      '#.b.....#.......#.......1.#',
+      '#......##.~~~~~.##........#',
+      '#..O...#.~~~~~~~.#....O...#',
+      '#........~~~~~~~..........#',
+      '#.v......~~~~~~~......w...#',
+      '#........~~~~~~~..........#',
+      '#..O...#.~~~~~~~.#....O...#',
+      '#......##.~~~~~.##........#',
+      '#.....o.#.......#.o.......#',
+      '###.#####...i...#######.###',
+      '#.......###...###.........#',
+      '#.B...........d......O....#',
+      '#.......###...###.......f.#',
+      '#..2.O...#C....#....x.....#',
+      '#........#...3.#..b.....X.#',
+      '###########################'
+    ],
+    dormeurs:[
+      '#######################',
+      '#@....#...#...#...#..A#',
+      '#.....#.1.#.T.#.T.#...#',
+      '#..i..#...#...#.o.#...#',
+      '#.....##.###.###.##...#',
+      '#.....d...............#',
+      '#.....#..O...O...O....#',
+      '##.####...............#',
+      '#...#####.###.###.##.##',
+      '#.T.#...#...#...#.....#',
+      '#...#.T.#.w.#.2.#..T..#',
+      '#.f.#...#...#...#.....#',
+      '#...##.###.###.####.###',
+      '#.....................#',
+      '#...O..~~~~~~~~~..O.b.#',
+      '#......~~~~~~~~~......#',
+      '#.b.O..~~~~~~~~~..O...#',
+      '#.....................#',
+      '##.####.###.###.###.###',
+      '#...#...#...#...#.....#',
+      '#.3.#.T.#.4.#.T.#..v..#',
+      '#...#.B.#...#.C.#.....#',
+      '#.o.#..f#.J.#x..#.....#',
+      '#...#...#...#...#...X.#',
+      '#######################'
+    ],
+    palais:[
+      '#########################',
+      '#@......#.......#.......#',
+      '#..O.O..#.......#..O.O..#',
+      '#....i....O...O.......A.#',
+      '#..O.O..#...y...#..O.O..#',
+      '#.......#.......#.......#',
+      '###.######.....######.###',
+      '#.f...#...........#...f.#',
+      '#.....#.O.O...O.O.#.....#',
+      '#....1#.......3...#.....#',
+      '#.........~~~~~.........#',
+      '#.....#.O.~~~~~.O.#..w..#',
+      '#.....#...~~G~~...#.....#',
+      '#.o...#.O.~~~~~.O.#...o.#',
+      '#..v......~~~~~.........#',
+      '#.....#.4.......5.#.....#',
+      '###.###...........###.###',
+      '#.....#.....2.....#.....#',
+      '#.B.O.###..d..#####.O...#',
+      '#.........O...O.........#',
+      '#.J.O.#...........#.O...#',
+      '#.....#..C..x.b...#...X.#',
+      '#########################'
+    ],
+    trone:[
+      '###########################',
+      '#@.......#.......#.......A#',
+      '#..O..O..#..O.O..#..O..O..#',
+      '#....i..........v.........#',
+      '#..O..O..#..O.O..#..O..O..#',
+      '#........#.......#........#',
+      '####.#######...#######.####',
+      '#....o.#...........#.f....#',
+      '#......#.O.O...O.O.#......#',
+      '#.2....#...........#....1.#',
+      '#........~~~~.~~~~........#',
+      '#..w...#.~.......~.#...x..#',
+      '#......#.~.G...G.~.#......#',
+      '###.####.~...z...~.####.###',
+      '#......#.~.O...O.~.#......#',
+      '#.f....#.~.......~.#....o.#',
+      '#........~~~~.~~~~........#',
+      '#......#...........#......#',
+      '#.B....#.O.O.d.O.O.#..J...#',
+      '####.####.........####.####',
+      '#.........O.....O.........#',
+      '#.3..O................4...#',
+      '#.........O.y...O....O....#',
+      '#...T.....C.....b.......X.#',
+      '###########################'
+    ]
+  };
+  const DECOR={G:'guardian',T:'sarcophagus',J:'jars'};
+  const FILLERS=['oil','flash','bell','inscription','door'];
+  const FILLER_LABELS={oil:'Bidon d’huile minérale',flash:'Plaque de magnésium',bell:'Cloche solaire',inscription:'Inscription relevée',door:'Seuil de repos'};
   function buildChapter(spec,index){
-    const random=rng(0xa211ce+index*739),w=23+(index%3)*2,h=23+(index%2)*2;
-    const grid=Array.from({length:h},(_,y)=>Array.from({length:w},(_,x)=>(x===0||y===0||x===w-1||y===h-1)?1:0));
-    for(let y=2;y<h-2;y+=2)for(let x=2;x<w-2;x++)if(random()>.32)grid[y][x]=1;
-    for(let x=3;x<w-3;x+=4)for(let y=1;y<h-1;y++)if(random()>.72)grid[y][x]=1;
-    for(let y=1;y<h-1;y++)grid[y][1]=0;for(let x=1;x<w-1;x++)grid[h-2][x]=0;
-    for(let y=3;y<h-3;y+=4)for(let x=1;x<w-1;x++)grid[y][x]=0;
-    for(let x=5;x<w-3;x+=6)for(let y=1;y<h-1;y++)grid[y][x]=0;
-    const start={x:1.5,y:1.5,a:0},exit={x:w-2.5,y:h-1.5};
-    const cells=shuffle(reachableCells(grid,start).filter(cell=>Math.hypot(cell.x-start.x,cell.y-start.y)>4&&Math.hypot(cell.x-exit.x,cell.y-exit.y)>1.4),random);
-    let cursor=0;const take=()=>cells[cursor++%cells.length];
-    const objects=[];
+    const plan=PLANS[spec.id],w=plan[0].length,h=plan.length,random=rng(0xa211ce+index*739),marks=new Map();
+    plan.forEach((row,y)=>[...row].forEach((mark,x)=>{if(!marks.has(mark))marks.set(mark,[]);marks.get(mark).push({x:x+.5,y:y+.5});}));
+    const take=mark=>{const cell=marks.get(mark)?.shift();if(!cell)throw new Error(`Plan ${spec.id} : repère ${mark} manquant.`);return cell;};
+    // 0 libre, 1 mur, 2 colonne, 3 décor plein ; l’eau reste praticable.
+    const grid=plan.map(row=>[...row].map(mark=>mark==='#'?1:mark==='O'?2:DECOR[mark]?3:0));
+    const water=plan.map(row=>[...row].map(mark=>mark==='~'?1:0));
+    const decor=Object.entries(DECOR).flatMap(([mark,type])=>(marks.get(mark)||[]).map(cell=>{
+      // Une statue regarde l’espace le plus dégagé.
+      const reach=[0,1,2,3].map(side=>{const dx=[1,0,-1,0][side],dy=[0,1,0,-1][side];let n=0;while(n<9&&grid[Math.floor(cell.y)+dy*(n+1)]?.[Math.floor(cell.x)+dx*(n+1)]===0)n++;return n;});
+      return {...cell,type,facing:reach.indexOf(Math.max(...reach))*Math.PI/2};
+    }));
+    const start={...take('@'),a:0},exit=take('X'),objects=[];
     for(let i=0;i<spec.target;i++){
       const targetOrientation=spec.targets?.[i]??0;
       const orientation=(targetOrientation+1+Math.floor(random()*3))%4;
-      objects.push({...take(),type:spec.kind,id:`${spec.id}-objective-${i+1}`,label:spec.objectiveLabels?.[i]||'Mécanisme solaire',sequenceSlot:i,targetOrientation,orientation,progress:0,attempts:0});
+      objects.push({...take(String(i+1)),type:spec.kind,id:`${spec.id}-objective-${i+1}`,label:spec.objectiveLabels?.[i]||'Mécanisme solaire',sequenceSlot:i,targetOrientation,orientation,progress:0,attempts:0});
     }
-    ARCHIVES.filter(a=>a.chapter===index).forEach(a=>objects.push({...take(),type:'archive',id:a.id,label:a.title,archive:a}));
-    const fixed=objects.length;const fillers=['oil','flash','bell','inscription','door'];
+    ARCHIVES.filter(a=>a.chapter===index).forEach((a,i)=>objects.push({...take('ABC'[i]),type:'archive',id:a.id,label:a.title,archive:a}));
+    const fixed=objects.length;
     for(let i=fixed;i<spec.interactives;i++){
-      const type=fillers[(i-fixed)%fillers.length],flavorIndex=(i-fixed)%spec.inscriptions.length;
-      objects.push({...take(),type,id:`${spec.id}-${type}-${i}`,label:{oil:'Bidon d’huile minérale',flash:'Plaque de magnésium',bell:'Cloche solaire',inscription:'Inscription relevée',door:'Seuil de repos'}[type],text:spec.inscriptions[flavorIndex],used:false});
+      const type=FILLERS[(i-fixed)%FILLERS.length],flavorIndex=(i-fixed)%spec.inscriptions.length;
+      objects.push({...take(type[0]),type,id:`${spec.id}-${type}-${i}`,label:FILLER_LABELS[type],text:spec.inscriptions[flavorIndex],used:false});
     }
-    const enemies=spec.enemies.map((type,i)=>({...take(),type,id:`${spec.id}-${type}-${i}`,health:THREATS[type].health,stun:0,alert:0,memory:0,state:'dormant',alive:true}));
-    // The palace uses the existing rectangular galleries as an authored circuit.
-    // Preserve IDs and grid geometry so earlier saved positions remain walkable.
-    if(spec.id==='palais'){
-      const positions=[[5,7],[17,15],[5,15],[17,7],[11,15]].map(([x,y])=>({x:x+.5,y:y+.5}));
-      const cell=point=>`${Math.floor(point.x)}:${Math.floor(point.y)}`;
-      const reserved=new Set(positions.map(cell));
-      const pylons=objects.filter(object=>object.type==='pylon');
-      const vacated=pylons.map(({x,y})=>({x,y})).filter(point=>!reserved.has(cell(point)));
-      for(const entity of [...objects.filter(object=>object.type!=='pylon'),...enemies]){
-        if(reserved.has(cell(entity))){
-          const replacement=vacated.shift();
-          if(!replacement)throw new Error('Le circuit des pylônes manque de cases libres.');
-          Object.assign(entity,replacement);
-        }
-      }
-      pylons.forEach(object=>Object.assign(object,positions[object.sequenceSlot]));
-    }
-    return {...spec,index,w,h,grid,objects,enemies,start,exit};
+    const enemies=spec.enemies.map((type,i)=>({...take('vwxyz'[i]),type,id:`${spec.id}-${type}-${i}`,health:THREATS[type].health,stun:0,alert:0,memory:0,state:'dormant',alive:true}));
+    return {...spec,index,w,h,grid,water,decor,objects,enemies,start,exit};
   }
   const CHAPTERS=CHAPTER_SPECS.map(buildChapter);
   const totalInteractives=CHAPTERS.reduce((n,c)=>n+c.objects.length,0);

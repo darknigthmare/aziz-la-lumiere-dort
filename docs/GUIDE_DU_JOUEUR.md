@@ -26,6 +26,8 @@ La confiance monte quand les signaux restent cohérents. La corruption progresse
 
 La lampe portative éclaire sans remplacer le projecteur et consomme de l’huile. Le flash au magnésium frappe uniquement les présences proches et visibles. Les ouchebtis s’arrêtent sous la lumière ; les scarabées drainent la lampe et fuient son cône ; le Chacal contourne les murs vers le dernier bruit ou la dernière position connue, puis abandonne une piste expirée ; le Scribe avance lorsqu’on ne le regarde plus ; l’Enfant voilé imite Aziz ; le Pharaon reste invulnérable jusqu’à la convergence finale.
 
+Les bassins se traversent à gué, mais l’eau ralentit et rend les pas plus bruyants : le Chacal les entend de plus loin. Aucun objectif, archive ou sortie n’oblige à y entrer. Colonnes et statues bloquent le passage et la vue ; chaque chapitre offre plusieurs itinéraires pour contourner une menace.
+
 La fausse voix ne traverse pas une cloison : elle se déclenche à moins de 3,4 cases d’une présence active et avec une ligne de vue libre, même si vous regardez ailleurs. Pendant son défi, **Appeler Aziz** inflige une seule pénalité, **Signal** repousse la présence et **ne pas répondre** conserve le silence sans sanction ni récompense. Une présence morte ne peut plus produire d’issue de défi. Les touches affichées suivent votre remappage.
 
 Chaque chapitre possède trois archives. Le passage de sortie est visible fermé avant la résolution. En le regardant de près, vous voyez sa destination, les mécanismes accomplis et les archives retrouvées du chapitre. Il ne vous fait avancer qu’une fois déverrouillé et atteint. Dans le dernier chapitre, le Pharaon doit également être banni.

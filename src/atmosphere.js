@@ -85,7 +85,7 @@
       if (level.grid[y][x] !== 0) continue;
       let room = 0;
       for (let dy = -1; dy < 2; dy++) for (let dx = -1; dx < 2; dx++) room += level.grid[y + dy][x + dx] === 0 ? 1 : 0;
-      free.push({ x: x + .5, y: y + .5, score: room + hash(x * 13 + seed, y) * 4 });
+      free.push({ x: x + .5, y: y + .5, score: room + hash(x * 13 + seed, y) * 4 + (level.water?.[y]?.[x] ? 2.5 : 0) });
     }
     free.sort((a, b) => b.score - a.score);
     const holes = [];
@@ -114,6 +114,24 @@
       data[offset + 1] = Math.round(smooth(-1.3, .2, edge) * 255);
     }
     return { width, height, data, holes };
+  }
+
+  /* Distance signée à la rive, en cases (0,5 = bord, positif dans l'eau). La margelle
+   * occupe le bord intérieur des cases d'eau. */
+  const POOL_SCALE = 8, POOL_RIM = .12;
+  function createPool(level) {
+    const width = level.w * POOL_SCALE, height = level.h * POOL_SCALE, data = new Uint8Array(width * height), cells = [];
+    const wet = (x, y) => level.water?.[y]?.[x] === 1;
+    for (let y = 0; y < level.h; y++) for (let x = 0; x < level.w; x++) if (wet(x, y)) cells.push({ x: x + .5, y: y + .5 });
+    if (cells.length) for (let j = 0; j < height; j++) for (let i = 0; i < width; i++) {
+      const x = (i + .5) / POOL_SCALE, y = (j + .5) / POOL_SCALE, cx = Math.floor(x), cy = Math.floor(y), inside = wet(cx, cy);
+      let gap = 1.2;
+      for (let dy = -1; dy < 2; dy++) for (let dx = -1; dx < 2; dx++) if (wet(cx + dx, cy + dy) !== inside) {
+        gap = Math.min(gap, Math.hypot(Math.max(cx + dx - x, 0, x - cx - dx - 1), Math.max(cy + dy - y, 0, y - cy - dy - 1)));
+      }
+      data[j * width + i] = Math.round(clamp(.5 + ((inside ? gap : -gap) - POOL_RIM) * .5, 0, 1) * 255);
+    }
+    return { width, height, data, cells };
   }
 
   // Paliers de détail. `scale` : résolution interne reconstruite par l'accumulation temporelle.
@@ -156,5 +174,5 @@
     };
   }
 
-  return Object.freeze({ WEATHER, FORECAST, TIERS, ROOF_SCALE, weatherAt, lightningAt, celestial, createRoof, createGovernor });
+  return Object.freeze({ WEATHER, FORECAST, TIERS, ROOF_SCALE, weatherAt, lightningAt, celestial, createRoof, createPool, createGovernor });
 });
