@@ -32,6 +32,8 @@ La confiance monte quand les signaux restent cohérents et quand vous rattrapez 
 
 ## Survivre
 
+**Les coups s’annoncent.** Une menace se cabre, ses yeux s’embrasent, un son monte : reculez. Elle reste ensuite affaissée un instant, c’est le moment de la brûler ou de passer.
+
 La lampe portative éclaire sans remplacer le projecteur et consomme de l’huile. Le flash au magnésium frappe uniquement les présences proches et visibles. Les ouchebtis s’arrêtent sous la lumière ; les scarabées drainent la lampe et fuient son cône ; le Chacal contourne les murs vers le dernier bruit ou la dernière position connue, puis abandonne une piste expirée ; le Scribe avance lorsqu’on ne le regarde plus ; l’Enfant voilé imite Aziz ; le Pharaon reste invulnérable jusqu’à la convergence finale.
 
 Les bassins se traversent à gué, mais l’eau ralentit et rend les pas plus bruyants : le Chacal les entend de plus loin. Aucun objectif, archive ou sortie n’oblige à y entrer. Colonnes et statues bloquent le passage et la vue ; chaque chapitre offre plusieurs itinéraires pour contourner une menace.
@@ -57,7 +59,7 @@ Le succès **Éclipse** demande une campagne commencée au premier chapitre et j
 3. Sceller les pierres dans l’ordre **Soleil — Souffle — Silence**. Le code « Soleil — Silence — Soleil » sert à communiquer avec Aziz ; ce n’est pas la séquence des pierres.
 4. Révéler chaque souvenir en Balayage, rester à moins de 1,65 case avec le faisceau dirigé sur lui et appeler Aziz avant sa déformation. Quitter la portée, détourner le regard, masquer la lumière ou changer de mode annule la fenêtre ; rapprochez-vous pour recommencer.
 5. Activer les pylônes dans l’ordre I, III, V, II, IV. Leur circuit suit désormais une boucle composée dans les couloirs du Palais.
-6. Converger les contre-jours puis maintenir le Pharaon dans la lumière.
+6. Converger les contre-jours, puis attirer le Pharaon dans le rayon ou esquiver son coup : brûlez-le quand le HUD affiche « OMBRE OUVERTE ». S’il lève les bras vers le soleil, tenez-le une seconde en Focalisé.
 
 ## Accessibilité et mobile
 

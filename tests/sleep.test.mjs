@@ -10,6 +10,7 @@ const until = (game, state, limit = 200) => {
 const quiet = (difficulty = 'expedition', chapter = 0) => {
   const game = createGame(environment(), chapter, difficulty);
   game.level.enemies = [];
+  game.profile.onboardingComplete = true;
   return game;
 };
 const press = (game, code) => {
@@ -20,7 +21,13 @@ const press = (game, code) => {
 
 test('Sommeil : le faisceau vacille avant de s’éteindre, et le premier assoupissement vient tôt', () => {
   const game = quiet();
-  until(game, 'drowsy', 60);
+  game.profile.onboardingComplete = false;
+  const rested = game.aziz.wake;
+  for (let step = 0; step < 60 / DT; step++) game.update(DT);
+  assert.equal(game.aziz.wake, rested, 'aucun appel exigé avant le premier sceau');
+  assert.equal(game.nod.count, 0);
+  game.completeObjective(game.level.objects.find(object => object.id === game.beam.target));
+  until(game, 'drowsy', 6);
   const before = game.aziz.dim;
   for (let step = 0; step < 60; step++) game.update(DT);
   assert.ok(game.aziz.dim < before);
@@ -31,6 +38,7 @@ test('Sommeil : le faisceau vacille avant de s’éteindre, et le premier assoup
 
 test('Sommeil : appeler rallume le faisceau en sursaut et fige la menace en vue', () => {
   const game = createGame(environment(), 0);
+  game.profile.onboardingComplete = true;
   until(game, 'asleep');
   const enemy = game.level.enemies.find(item => item.type === 'ushabti');
   enemy.alive = true; enemy.health = 45; enemy.stun = 0;
@@ -58,6 +66,7 @@ test('Sommeil : sans appel, Aziz se réveille seul mais le lien en souffre', () 
 
 test('Sommeil : le noir met les menaces en marche, la lampe portative tient encore les ouchebtis', () => {
   const game = createGame(environment(), 0), enemy = game.level.enemies.find(item => item.type === 'ushabti');
+  game.profile.onboardingComplete = true;
   game.level.enemies = [enemy];
   const at = { x: enemy.x, y: enemy.y }, moved = () => Math.hypot(enemy.x - at.x, enemy.y - at.y);
   const cell = Array.from({ length: game.level.w * game.level.h }, (_, i) => ({ x: i % game.level.w + .5, y: Math.floor(i / game.level.w) + .5 }))

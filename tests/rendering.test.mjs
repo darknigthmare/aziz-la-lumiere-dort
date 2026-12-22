@@ -52,6 +52,7 @@ class CanvasRecorder {
   clip() { this.clipRects = this.path.map(rect => ({ ...rect })); }
   createLinearGradient() { return { addColorStop() {} }; }
   createRadialGradient() { return { addColorStop() {} }; }
+  transform(...args) { this.record('transform', args); }
   translate(...args) { this.record('translate', args); }
   rotate(...args) { this.record('rotate', args); }
   scale(...args) { this.record('scale', args); }

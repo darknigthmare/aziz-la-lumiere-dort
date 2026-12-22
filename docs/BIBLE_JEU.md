@@ -40,6 +40,8 @@ La tension vient du partage d’attention : observer la menace tout en surveilla
 
 **Le rayon relie le temple.** Il descend de la première brèche et n’atteint un mécanisme que si le précédent est accompli ; accomplir le dernier l’envoie sur la sortie. Un mécanisme hors du rayon ne répond pas, un miroir mal tourné le perd contre un mur. Les suites sonores et rituelles n’affichent pas leur prochain élément, pour ne pas donner la solution. Le joueur placé dans le rayon renvoie un faisceau 35 % plus fort ; une menace qui le traverse brûle, sauf le Pharaon avant la convergence.
 
+**Le premier sceau s’apprend par la lumière.** Aziz fait respirer le rayon pour montrer le chemin. Aucune menace ne bouge et Aziz ne fatigue pas avant ce sceau ; il s’assoupit juste après, pour montrer ce que coûte la lumière. Une touche ne s’affiche que si le geste tarde.
+
 **Le rayon ouvre le temple.** Des herses d’ombre, marquées d’un œil fermé, coupent chaque plan en zones. Rien ne les force : elles se défont quand le rayon les traverse. Accomplir un mécanisme éclaire donc la zone suivante, avec sa menace et ses ressources, et crée un point de reprise. Des colonnades laissent apercevoir la zone d’après, jusqu’au Pharaon derrière la sienne. Dans les salles à séquence, seule la sortie est fermée, pour ne pas trahir l’ordre. Les six réseaux sont dessinés dans [RESEAUX_LUMINEUX.md](RESEAUX_LUMINEUX.md) (solutions incluses).
 
 Vigilance, synchronisation, confiance et corruption sont des états distincts. L’interface et les dialogues doivent expliquer ce qu’un choix modifie. Les codes ne doivent pas être confondus : **Soleil—Silence—Soleil** concerne la communication ; **Soleil—Souffle—Silence** une énigme de pierres. [S2]
@@ -49,6 +51,10 @@ Vigilance, synchronisation, confiance et corruption sont des états distincts. L
 Les six familles ont des règles différentes : les **Ouchebtis** s’arrêtent dans la lumière ; les **Scarabs** drainent et fuient le cône ; le **Chacal** recherche le bruit et la dernière position connue ; le **Scribe** se déplace lorsqu’il n’est pas observé ; l’**Enfant voilé** imite Aziz ; le **Pharaon** reste invulnérable avant la convergence. [S2]
 
 Le joueur doit pouvoir découvrir une règle avant d’en subir une sanction forte. **Critère** : montrer la différence entre le vrai appel d’Aziz et une imitation par des indices cohérents, accessibles aussi sans son. Une menace qui perd la trace ne doit pas conserver une connaissance omnisciente du joueur.
+
+**Coups annoncés.** Aucune menace ne blesse sans geste. Elle s’arme (0,45 à 1,05 s), frappe, puis reste à découvert. Reculer suffit à éviter le coup ; la lumière arrête l’Ouchebti, le regard arrête le Scribe, l’étourdissement arrête tout le monde. Le son et un texte donnent la direction.
+
+**Le Pharaon.** Chaque contre-jour aligné le fait vaciller. Après la convergence, son ombre fermée ne laisse passer qu’environ un tiers des dégâts. Elle s’ouvre 2,5 secondes quand il entre dans le rayon, et davantage quand il manque son coup ou qu’il est étourdi. Il accélère et tente deux fois de couvrir le soleil : une seconde de faisceau Focalisé ou un éclair brise le geste, sinon Aziz s’endort et il faut l’appeler.
 
 **Mise en œuvre.** À la première rencontre, la règle de la famille s’affiche et entre au journal ; en Éclipse, seul son nom est annoncé et la règle se lit au journal. Le premier coup d’une famille encore inconnue est réduit de moitié. Pendant une imitation, la vignette d’Aziz indique « IL SE TAIT » et le texte donne la direction de la voix ; quand il parle vraiment, elle indique « IL RÉPOND ».
 
@@ -73,7 +79,7 @@ Le bilan final montre les quatre conditions de l’Aube véritable, remplies ou 
 
 ## 7. Monde, narration et direction artistique
 
-Le cadre archéologique doit donner une fonction aux puits, salles, récepteurs solaires et espaces cérémoniels. Les souvenirs ne servent pas uniquement à remplir un compteur : ils expliquent la menace et changent la compréhension du lieu. Les quatre souvenirs du chapitre IV racontent le dix-neuvième porteur et l’origine de la voix volée ; chacun allège la corruption de 2 points et reste au carnet.
+Le cadre archéologique doit donner une fonction aux puits, salles, récepteurs solaires et espaces cérémoniels. Les souvenirs ne servent pas uniquement à remplir un compteur : ils expliquent la menace et changent la compréhension du lieu. Les quatre souvenirs du chapitre IV racontent le dix-neuvième porteur et l’origine de la voix volée ; chacun allège la corruption de 2 points et reste au carnet. Chacun a son objet (jasmin, cerf-volant, mère penchée, lampe), sa couleur et sa réponse d’Aziz.
 
 La présentation est une horreur **2.5D**. **Proposition artistique** : différencier chaque chapitre par architecture, matériau et circulation lumineuse ; rendre visibles la source, les rebonds et le point reçu ; utiliser une palette de pierre, poussière et lumière solaire, avec une corruption identifiable.
 

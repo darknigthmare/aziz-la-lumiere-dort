@@ -67,6 +67,10 @@ position enregistrée devenue un mur est déplacée vers la case libre la plus p
 Aucun objectif, archive ou sortie n'oblige à traverser l'eau. En Canvas, les bassins
 sont des surfaces planes ; colonnes et décors y sont des blocs de mur.
 
+## Gestes et souvenirs
+
+`Visuals.enemyPose` tire l’élan, la frappe et l’affaissement des minuteries du jeu ; WebGL2 les applique au volume (`uPose`), Canvas à la silhouette. Tout se fige donc en pause. Les yeux s’embrasent pendant l’élan ; les fissures du Pharaon signalent son ombre ouverte. Le modèle `memory` choisit l’un des quatre souvenirs par `uS0.x`.
+
 ## Récit et brèches
 
 Le plafond effondré laisse voir la nuit du 18 novembre 1926. Le Trône reste scellé,

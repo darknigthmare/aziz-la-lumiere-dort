@@ -155,6 +155,7 @@ test('Bascule : image WebGL utilisée seule, rendu Canvas complet dès qu’elle
 test('Regard vertical : borné, recentré en marchant, sans effet sur la visée ni la sauvegarde', () => {
   const { game } = gpuGame({});
   game.input.lastDevice = 'touch';
+  game.profile.onboardingComplete = true; // la respiration du rayon appartient à l'introduction
   const aziz = { ...game.aziz }, target = game.nearestObject()?.id, light = JSON.stringify(game.lightAt(3.5, 1.5));
   game.input.look = 9;
   game.update(.016);

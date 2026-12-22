@@ -13,7 +13,7 @@
   const PROPS = Object.freeze({
     archive: metric(.28, .28), oil: metric(.20, .29), flash: metric(.28, .11),
     seal: metric(.42, .64), mirror: metric(.48, .84), echo: metric(.58, .58),
-    memory: metric(.46, .68), pylon: metric(.42, 1.02), finalMirror: metric(.70, 1.04),
+    memory: metric(.46, .94), pylon: metric(.42, 1.02), finalMirror: metric(.70, 1.04),
     bell: metric(.38, .48), door: metric(.76, 1.10), inscription: metric(.60, .50),
     exit: metric(.88, 1.16),
     // Décors pleins du rendu WebGL2 ; le repli Canvas les dessine comme des blocs de mur.
@@ -29,6 +29,14 @@
     fallback: metric(.44, .84, { unitScale: .9, bottom: .48 })
   });
   const propMetrics = type => Object.hasOwn(PROPS, type) ? PROPS[type] : PROPS.fallback;
+  // Posture d'une menace : élan, frappe, affaissement. Tirée des minuteries du jeu, donc figée en pause.
+  const STRETCH = Object.freeze({ ushabti: .12, scarabs: .9, jackal: -.28, scribe: .16, veiled: .22, pharaoh: .10 });
+  const enemyPose = (enemy, strike) => {
+    const wind = enemy.wind > 0 ? 1 - enemy.wind / strike.wind : enemy.cast > 0 ? Math.min(1, (2.4 - enemy.cast) * 2) : 0;
+    const since = enemy.rest > 0 ? strike.rest - enemy.rest : 9;
+    return { stretch: STRETCH[enemy.type] || 0, raise: wind * (2 - wind), lunge: Math.max(0, 1 - since / .35),
+      slump: Math.max(Math.min(1, Math.max(0, enemy.stun || 0) * 4), enemy.rest > 0 ? .7 * Math.min(1, since * 2, enemy.rest * 4) : 0) };
+  };
   const enemyMetrics = type => Object.hasOwn(ENEMIES, type) ? ENEMIES[type] : ENEMIES.fallback;
 
   function createCamera(width, height, fov, pitch = 0) {
@@ -195,12 +203,28 @@
         line(context, [[x - .045, -.18], [x + .045, -.18]], accent);
       }
     } else if (kind === 'memory') {
+      // Une silhouette par souvenir : jasmin, cerf-volant, mère penchée, lampe.
       pedestal(context, .46);
-      path(context, [[-.16, -.08], [-.16, -.54], [-.10, -.68], [.10, -.68], [.16, -.54], [.16, -.08]], '#4b514b', brass);
-      ellipse(context, 0, -.49, .095, .12, sprite.active || sprite.done ? '#c7b68d' : '#585e54', accent);
-      path(context, [[-.11, -.18], [-.085, -.34], [0, -.38], [.085, -.34], [.11, -.18]], '#a99776', accent);
-      line(context, [[-.04, -.50], [-.015, -.50]], dark);
-      line(context, [[.015, -.50], [.04, -.50]], dark);
+      path(context, [[-.15, -.08], [-.13, -.28], [.13, -.28], [.15, -.08]], '#4b514b', brass);
+      const lit = sprite.active || sprite.done;
+      if (sprite.sequenceSlot === 1) {
+        path(context, [[0, -.92], [.17, -.70], [0, -.46], [-.17, -.70]], lit ? '#c8412d' : '#6d2f27', accent);
+        line(context, [[0, -.92], [0, -.46]], dark);
+        line(context, [[-.17, -.70], [.17, -.70]], dark);
+        line(context, [[0, -.46], [.08, -.40], [-.03, -.34], [.04, -.28]], accent);
+      } else if (sprite.sequenceSlot === 2) {
+        path(context, [[-.17, -.28], [-.13, -.62], [-.03, -.86], [.09, -.82], [.12, -.62], [.17, -.28]], '#3d5377', accent);
+        ellipse(context, .03, -.70, .055, .07, lit ? '#d8b690' : '#7b6853', accent);
+        ellipse(context, .07, -.47, .05, .06, lit ? '#d8b690' : '#7b6853', accent);
+      } else if (sprite.sequenceSlot === 3) {
+        path(context, [[-.17, -.40], [.10, -.42], [.19, -.47], [.12, -.30], [-.10, -.30]], '#8a5a2c', brass);
+        path(context, [[.15, -.47], [.10, -.60], [.17, -.84], [.21, -.60]], lit ? '#ffd27a' : '#a8642c', accent);
+      } else {
+        path(context, [[-.07, -.28], [-.09, -.40], [.09, -.40], [.07, -.28]], '#7a4a2c', brass);
+        line(context, [[0, -.40], [.02, -.58]], '#6b5a3c');
+        for (const [x, y, r] of [[-.09, -.62, .10], [.10, -.64, .10], [.01, -.77, .12]]) ellipse(context, x, y, r, r * .9, '#33502f', accent);
+        for (const [x, y] of [[-.12, -.66], [-.04, -.60], [.12, -.60], [.05, -.76], [-.03, -.84], [.08, -.70]]) ellipse(context, x, y, .018, .018, lit ? '#fff6da' : '#b9b399', dark);
+      }
     } else if (kind === 'pylon') {
       pedestal(context, .42);
       path(context, [[-.14, -.08], [-.09, -.88], [0, -1.02], [.09, -.88], [.14, -.08]], stone, brass);
@@ -425,6 +449,6 @@
     context.restore();
   }
 
-  return Object.freeze({ drawAziz, drawSurvey, ENDING_SCENES, WORLD, PROPS, ENEMIES, propMetrics, enemyMetrics, createCamera, projectSprite,
+  return Object.freeze({ drawAziz, drawSurvey, ENDING_SCENES, WORLD, PROPS, ENEMIES, propMetrics, enemyMetrics, enemyPose, createCamera, projectSprite,
     sceneFilter, drawProp, viewmodelLayout, drawViewmodel });
 });

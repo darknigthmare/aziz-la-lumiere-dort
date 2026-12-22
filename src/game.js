@@ -311,7 +311,8 @@
           memory: bounded(raw.memory, 0, 20, 0),
           targetX: walkable(raw.targetX, raw.targetY) ? raw.targetX : null,
           targetY: walkable(raw.targetX, raw.targetY) ? raw.targetY : null,
-          state: ['dormant', 'investigate', 'chase', 'search', 'stunned'].includes(raw.state) ? raw.state : 'dormant'
+          state: ['dormant', 'investigate', 'chase', 'search', 'stunned'].includes(raw.state) ? raw.state : 'dormant',
+          eclipses: bounded(raw.eclipses, 0, 2, 0)
         };
       });
       const rawAziz = candidate.aziz && typeof candidate.aziz === 'object' ? candidate.aziz : {};
@@ -1158,6 +1159,7 @@
           alive: enemy.alive,
           alert: enemy.alert || 0,
           memory: enemy.memory || 0,
+          eclipses: enemy.eclipses || 0,
           targetX: Number.isFinite(enemy.targetX) ? enemy.targetX : null,
           targetY: Number.isFinite(enemy.targetY) ? enemy.targetY : null,
           state: enemy.state || 'dormant'
@@ -1268,8 +1270,9 @@
 
     movePlayer(nextX, nextY) {
       const radius = .22;
-      if (!this.wall(nextX + radius, this.player.y) && !this.wall(nextX - radius, this.player.y)) this.player.x = nextX;
-      if (!this.wall(this.player.x, nextY + radius) && !this.wall(this.player.x, nextY - radius)) this.player.y = nextY;
+      // Seul le côté vers lequel on avance bloque : on peut toujours s'écarter d'une colonne frôlée.
+      if (!this.wall(nextX + Math.sign(nextX - this.player.x) * radius, this.player.y)) this.player.x = nextX;
+      if (!this.wall(this.player.x, nextY + Math.sign(nextY - this.player.y) * radius)) this.player.y = nextY;
     }
 
     hasLineOfSight(fromX, fromY, toX, toY) {
@@ -1371,7 +1374,8 @@
       const difficulty = Data.DIFFICULTIES[this.profile.difficulty];
       const projector = projectorState(this.aziz);
       const wakeDrain = (.43 + this.chapterIndex * .075) * difficulty.wake * Mechanics.PROJECTOR_MODES[this.aziz.mode].wakeCost;
-      this.aziz.wake = clamp(this.aziz.wake - dt * wakeDrain, 0, 100);
+      // Aziz ne fatigue pas avant d'avoir montré ce que coûte la lumière.
+      if (!this.introStep() || this.objectiveCount) this.aziz.wake = clamp(this.aziz.wake - dt * wakeDrain, 0, 100);
       if (this.player.lampOn) {
         this.player.battery = clamp(this.player.battery - dt * .44 * difficulty.battery, 0, 100);
         if (this.player.battery <= 0) this.player.lampOn = false;
@@ -1594,11 +1598,14 @@
       this.director.grace = Math.max(this.director.grace, 4.5);
       this.director.surge = Math.max(0, this.director.surge - .18);
       const veiled = this.level.gates?.some(gate => gate.openedAt === undefined && this.beam?.legs[this.beam.chain.indexOf(object.id) + 1]?.some((point, index, leg) => index && Mechanics.segmentDistance(gate.x, gate.y, leg[index - 1], point) < .3));
-      this.say(`${message} · ${this.objectiveCount}/${this.level.target}${veiled ? ' · Une herse d’ombre cède' : ''}`, Math.max(2.4, message.length / 17));
+      this.say(`${message} · ${this.objectiveCount}/${this.level.target}${veiled ? ' · Une herse d’ombre cède' : ''}${object.reply && this.objectiveComplete ? ' · Le passage est ouvert.' : ''}`, Math.max(2.4, message.length / 17));
       if (this.beam) this.audio.tone(392 + this.objectiveCount * 49, .9, 'sine', .12);
-      if (this.objectiveComplete) {
-        this.say(this.level.finale ? 'Les quatre contre-jours convergent. Le Pharaon peut être banni.' : 'Le rayon atteint la porte. Le passage est ouvert.', 4, true);
+      // Le dernier souvenir garde son texte : l'annonce de sortie s'y ajoute.
+      if (this.objectiveComplete && !object.reply) {
+        this.say(this.level.finale ? 'Les quatre contre-jours convergent. Attirez le Pharaon dans le rayon : son ombre s’y ouvre.' : 'Le rayon atteint la porte. Le passage est ouvert.', 4, true);
       }
+      // Chaque contre-jour fait vaciller le souverain, où qu'il soit.
+      if (this.level.finale) for (const enemy of this.level.enemies) if (enemy.type === 'pharaoh' && enemy.alive) enemy.stun = Math.max(enemy.stun || 0, 2.5);
       // Chaque mécanisme éclairé devient un point de reprise.
       this.checkpoint = this.snapshot();
       this.save(true);
@@ -1785,9 +1792,11 @@
       nod.burst = Math.max(0, nod.burst - dt / 1.3);
       if (nod.state === 'awake') {
         aziz.dim = 1 + nod.burst * (this.profile.options.reduceFlashes ? .25 : .8);
+        // Premier contact : Aziz fait respirer le rayon pour montrer le chemin.
+        if (['move', 'follow'].includes(this.introStep())) aziz.dim += (this.profile.options.reduceFlashes ? .12 : .45) * Math.max(0, Math.sin(this.elapsed * 2.1));
         // Le tout premier assoupissement vient tôt : c'est lui qui apprend la règle.
-        const lesson = this.chapterIndex === 0 && !this.profile.onboardingComplete && nod.count === 0 && this.elapsed > 40;
-        nod.clock += dt * Math.max(lesson ? .2 : 0, Mechanics.nodRate(aziz.wake) * difficulty.wake);
+        const lesson = this.introStep() === 'wake';
+        nod.clock += dt * Math.max(lesson ? .4 : 0, Mechanics.nodRate(aziz.wake) * difficulty.wake);
         if (aziz.wake <= 0 || nod.clock >= 1 && !this.challenge && this.callCooldown <= 0) {
           Object.assign(nod, { state: 'drowsy', time: 0, count: nod.count + 1 });
           this.audio.tone(196, .5, 'triangle', .05, 0, 'ambience');
@@ -1846,8 +1855,8 @@
             this.aziz.corruption = clamp(this.aziz.corruption - 2, 0, 100);
           }
           if (this.nod.state !== 'awake') this.rouseAziz(0, '', true);
-          this.completeObjective(object, `Aziz reconnaît ${object.label.toLowerCase()} : « ${object.text} »`);
-          this.audio.voice('Je me souviens. Ne laisse pas la lumière me prendre.');
+          this.completeObjective(object, `« ${object.reply} » — ${object.text}`);
+          this.audio.voice(object.reply);
         } else this.say('Le souvenir a quitté le faisceau. Révélez-le à nouveau avant d’appeler.', 3, true);
         return;
       }
@@ -2048,15 +2057,23 @@
         enemy.stun = Math.max(0, (enemy.stun || 0) - dt);
         enemy.memory = Math.max(0, (enemy.memory || 0) - dt);
 
-        const canBurn = enemy.type !== 'pharaoh' || this.objectiveComplete;
+        const pharaoh = enemy.type === 'pharaoh';
+        const canBurn = !pharaoh || this.objectiveComplete;
+        // L'ombre du Pharaon s'ouvre quand il traverse le rayon, manque son coup ou vacille.
+        // Le rayon ne l'ouvre qu'à la traversée : au-delà de 2,5 s il se referme, jusqu'à ce qu'il en sorte.
+        if (pharaoh) {
+          const crossing = this.inRay(enemy.x, enemy.y, .5);
+          enemy.burnt = clamp((enemy.burnt || 0) + (crossing ? dt : -dt), 0, 3.5);
+          enemy.exposed = canBurn && (enemy.rest > 0 || enemy.stun > 0 || crossing && enemy.burnt < 2.5);
+        }
         if (canBurn && light.projector > .04) {
-          enemy.health -= definition.light * light.projector * dt * .34;
-          if (light.projector > .24) enemy.stun = Math.max(enemy.stun, .07);
+          enemy.health -= definition.light * light.projector * dt * .34 * (!pharaoh ? 1 : enemy.rest > 0 || enemy.stun > 0 ? 3.2 : enemy.exposed ? 2 : .3);
+          if (light.projector > .24 && !pharaoh) enemy.stun = Math.max(enemy.stun, .07);
           if (enemy.health <= 0) {
             enemy.health = 0;
             enemy.alive = false;
             enemy.diedAt = this.elapsed;
-            if (enemy.type === 'pharaoh') this.say('Le Pharaon perd son ombre. Le passage est libre.', 4, true);
+            if (enemy.type === 'pharaoh') this.say('Le Pharaon perd son ombre. Le passage est libre : franchissez le seuil quand vous serez prêt.', 5, true);
             continue;
           }
         }
@@ -2122,31 +2139,102 @@
         if (noiseHeard && enemy.type !== 'jackal') chase = true;
         // Aziz dort, le temple s'éveille : dans le noir, tout converge vers vous.
         if (this.aziz.asleep && distance < 14 && !fleeing) chase = true;
-        if (chase && shouldMove) {
+        // Avant le premier sceau, rien n'attaque : la lumière s'apprend d'abord.
+        if (['move', 'follow', 'aim', 'focus', 'charge'].includes(this.introStep())) chase = false;
+        if (this.updateStrike(enemy, dt, distance, lineOfSight, shouldMove && !fleeing, chase, difficulty)) {
+          if (this.mode !== 'playing') return;
+        } else if (chase && shouldMove) {
           enemy.state = lineOfSight ? 'chase' : 'investigate';
           const targetDistance = Math.hypot(targetX - enemy.x, targetY - enemy.y);
           const pressureBoost = .86 + this.director.pressure * .3 + (this.aziz.asleep ? .15 : 0);
-          this.moveEnemy(enemy, targetX, targetY, targetDistance, definition.speed * difficulty.enemySpeed * pressureBoost * dt, !fleeing);
+          this.moveEnemy(enemy, targetX, targetY, targetDistance, definition.speed * (pharaoh && this.objectiveComplete ? 1.25 + .2 * (enemy.eclipses || 0) : 1) * difficulty.enemySpeed * pressureBoost * dt, !fleeing);
         } else if (enemy.stun > 0) enemy.state = 'stunned';
         else enemy.state = 'dormant';
 
         const perceived = lineOfSight ? clamp(1 - distance / 7, 0, 1) : clamp(1 - distance / 2.5, 0, .35);
         this.danger = Math.max(this.danger, perceived);
-        if (distance < .52 && lineOfSight && enemy.stun <= 0 && this.hitClock <= 0) {
-          this.player.health = clamp(this.player.health - definition.damage * difficulty.damage * ((this.profile.notebook || []).includes(`threat:${enemy.type}`) ? 1 : .5), 0, 100);
-          this.player.calm = clamp(this.player.calm - 28, 0, 100);
-          this.stats.hits++;
-          this.chapterStats.hits++;
-          this.hitClock = .82;
-          this.director.grace = 4.5;
-          this.director.surge = .4;
-          this.audio.noise(.22, .2);
-          this.say(`${definition.name} vous atteint.`, 1.4);
-          this.noteThreat(enemy.type);
-          this.unlock('survivant', this.player.health > 0 && this.player.health < 10);
-          if (this.player.health <= 0) this.gameOver();
-        }
       }
+    }
+
+    // Aucun coup ne part sans geste : la menace s'arme, frappe, puis reste à découvert.
+    updateStrike(enemy, dt, distance, lineOfSight, free, chase, difficulty) {
+      const definition = Data.THREATS[enemy.type], { wind, from, reach, rest } = definition.strike;
+      if (!free || enemy.stun > 0) {
+        // La lumière, le regard ou l'éclair interrompent le geste.
+        enemy.wind = enemy.cast = 0;
+        enemy.rest = Math.max(0, (enemy.rest || 0) - dt);
+        return false;
+      }
+      if (enemy.rest > 0) {
+        enemy.rest -= dt;
+        enemy.state = 'spent';
+        return true;
+      }
+      if (enemy.cast > 0) {
+        enemy.state = 'cast';
+        // Une seconde de faisceau Focalisé suffit à briser le geste.
+        if (this.aziz.mode === 'focus' && this.lightAt(enemy.x, enemy.y).projector > .2) enemy.broken = (enemy.broken || 0) + dt;
+        if (enemy.broken > 1) {
+          enemy.cast = 0;
+          enemy.stun = 1.6;
+          this.say('Le faisceau brise l’éclipse. Le Pharaon vacille.', 3, true);
+          return true;
+        }
+        enemy.cast -= dt;
+        if (enemy.cast <= 0 && this.nod.state === 'awake') {
+          this.aziz.wake = Math.min(this.aziz.wake, 18);
+          this.nod.clock = 1;
+          this.callCooldown = 0;
+          this.say(`Le Pharaon couvre le soleil. Réveillez Aziz [${actionLabel(this.profile, this.input.lastDevice, 'call')}].`, 4, true);
+        }
+        return true;
+      }
+      if (enemy.wind > 0) {
+        enemy.state = 'strike';
+        enemy.wind -= dt;
+        if (enemy.wind > 0) return true;
+        enemy.wind = 0;
+        enemy.rest = rest;
+        if (distance < reach && lineOfSight && this.hitClock <= 0) this.strikePlayer(enemy, definition, difficulty);
+        else if (enemy.type === 'pharaoh' && this.objectiveComplete) this.say('Coup manqué. Son ombre est ouverte : brûlez-le.', 2.2, true);
+        return true;
+      }
+      // Deux fois, à un puis deux tiers de sa force perdue, il tente d'endormir Aziz.
+      if (enemy.type === 'pharaoh' && this.objectiveComplete && (enemy.eclipses || 0) < 2 && enemy.health < definition.health * (enemy.eclipses ? .34 : .67)) {
+        enemy.eclipses = (enemy.eclipses || 0) + 1;
+        enemy.cast = 2.4;
+        enemy.broken = 0;
+        enemy.state = 'cast';
+        this.audio.tone(49, 2.2, 'sawtooth', .09);
+        this.say('Le Pharaon lève les bras vers le soleil. Faisceau Focalisé ou éclair pour l’arrêter.', 2.4, true);
+        return true;
+      }
+      if (!chase || distance >= from || !lineOfSight || this.hitClock > 0) return false;
+      enemy.wind = wind;
+      enemy.state = 'strike';
+      const side = Math.sin(angleDelta(this.player.a, Math.atan2(enemy.y - this.player.y, enemy.x - this.player.x)));
+      this.audio.tone(enemy.type === 'pharaoh' ? 66 : 170, wind, 'sawtooth', .07, side, 'effects');
+      if (this.profile.options.directionCues) {
+        $('#threat-status').textContent = `${definition.name} · FRAPPE ${this.bearing(enemy)} · RECULEZ`;
+        $('#threat-status').classList.add('visible');
+        this.threatCueRemaining = wind;
+      }
+      return true;
+    }
+
+    strikePlayer(enemy, definition, difficulty) {
+      this.player.health = clamp(this.player.health - definition.damage * difficulty.damage * ((this.profile.notebook || []).includes(`threat:${enemy.type}`) ? 1 : .5), 0, 100);
+      this.player.calm = clamp(this.player.calm - 28, 0, 100);
+      this.stats.hits++;
+      this.chapterStats.hits++;
+      this.hitClock = .82;
+      this.director.grace = 4.5;
+      this.director.surge = .4;
+      this.audio.noise(.22, .2);
+      this.say(`${definition.name} vous atteint.`, 1.4);
+      this.noteThreat(enemy.type);
+      this.unlock('survivant', this.player.health > 0 && this.player.health < 10);
+      if (this.player.health <= 0) this.gameOver();
     }
 
     updateThreatAudio(dt) {
@@ -2201,16 +2289,22 @@
     checkExit() {
       if (!this.objectiveComplete || this.mode !== 'playing') return;
       const distance = Math.hypot(this.level.exit.x - this.player.x, this.level.exit.y - this.player.y);
-      if (distance >= .72) return;
+      if (distance >= .72) {
+        this.exitHeld = false;
+        return;
+      }
       if (this.level.finale) {
         const pharaoh = this.level.enemies.find(enemy => enemy.type === 'pharaoh');
         if (pharaoh?.alive) {
+          // Vaincu sur le seuil, il ne doit pas emporter les archives : on part en revenant sur ses pas.
+          this.exitHeld = true;
           if (!this.exitNoticeCooldown || this.elapsed > this.exitNoticeCooldown) {
             this.say('Le Pharaon tient encore le seuil. Maintenez-le dans le faisceau.', 2.8);
             this.exitNoticeCooldown = this.elapsed + 3;
           }
           return;
         }
+        if (this.exitHeld) return;
         this.recordCampaignEvent('chapters', this.level.id);
         this.finish(endingKey(this.aziz, this.stats));
         return;
@@ -2346,7 +2440,9 @@
       if (!this.level) return;
       const projector = projectorState(this.aziz);
       $('#chapter-name').textContent = this.level.title;
-      $('#objective').textContent = `${this.level.objective} · ${this.objectiveCount}/${this.level.target}`;
+      const boss = this.level.finale && this.objectiveComplete && this.level.enemies.find(enemy => enemy.type === 'pharaoh' && enemy.alive);
+      $('#objective').textContent = boss ? `Bannir le Pharaon · ${Math.ceil(boss.health / Data.THREATS.pharaoh.health * 100)} % · ${boss.exposed ? 'OMBRE OUVERTE' : 'OMBRE FERMÉE'}` :
+        `${this.level.objective} · ${this.objectiveCount}/${this.level.target}`;
       for (const [id, value] of [['wake', this.aziz.wake], ['link', projector.link], ['health', this.player.health], ['battery', this.player.battery]]) {
         $(`#${id}-meter`).value = value;
         $(`#${id}-value`).textContent = Math.ceil(value);
@@ -2427,21 +2523,41 @@
       }, this.profile.options.reduceMotion ? 1700 : 4200);
     }
 
+    // L'apprentissage se lit dans l'état du monde : chaque étape attend le geste, pas la lecture.
+    introStep() {
+      if (this.chapterIndex !== 0 || this.profile.onboardingComplete || !this.beam) return null;
+      if (this.objectiveCount) return this.nod.count && this.nod.state === 'awake' ? 'lamp' : 'wake';
+      const seal = this.level.objects.find(object => object.id === this.beam.target);
+      const { player, level } = this;
+      if (!seal || Math.hypot(seal.x - player.x, seal.y - player.y) > 2.2 || !this.hasLineOfSight(player.x, player.y, seal.x, seal.y))
+        return Math.hypot(level.start.x - player.x, level.start.y - player.y) < 1 ? 'move' : 'follow';
+      if (this.ritual) return 'charge';
+      if (this.nearestObject()?.id !== seal.id) return 'aim';
+      return canOperateObjective('seal', this.aziz).ok ? 'charge' : 'focus';
+    }
+
     updateTutorial() {
-      const tutorial = $('#tutorial-card');
-      if (this.profile.onboardingComplete || this.chapterIndex !== 0) {
-        tutorial.classList.remove('visible');
-        return;
-      }
-      tutorial.classList.add('visible');
-      if (this.stats.signals === 0) tutorial.innerHTML = `<b>1 · LIER LE PROJECTEUR</b><span>${actionLabel(this.profile, this.input.lastDevice, 'signal')} : transmettez le code à Aziz et choisissez Focalisé.</span>`;
-      else if (this.objectiveCount === 0) tutorial.innerHTML = `<b>2 · CHARGER UN SCEAU</b><span>Suivez le rayon d’Aziz jusqu’au sceau, visez-le puis ${actionLabel(this.profile, this.input.lastDevice, 'interact')}. Restez dans le faisceau.</span>`;
-      else if (this.player.battery > 70) tutorial.innerHTML = `<b>3 · GÉRER LA NUIT</b><span>${actionLabel(this.profile, this.input.lastDevice, 'lamp')} coupe la lampe. ${actionLabel(this.profile, this.input.lastDevice, 'call')} réveille Aziz quand le faisceau vacille ; le bruit attire le Chacal.</span>`;
-      else {
+      const tutorial = $('#tutorial-card'), step = this.introStep();
+      if (this.lesson?.step !== step) this.lesson = { step, since: this.elapsed };
+      const waited = this.elapsed - this.lesson.since, key = action => actionLabel(this.profile, this.input.lastDevice, action);
+      if (step === 'lamp' && waited > 7) {
         this.profile.onboardingComplete = true;
         this.storage.saveProfile(this.profile);
-        tutorial.classList.remove('visible');
       }
+      // Le décor parle d'abord ; la touche ne s'affiche que si le geste tarde.
+      const [delay, title, text] = {
+        move: [2.5, 'MARCHER', ['touch', 'gamepad'].includes(this.input.lastDevice) ? 'Un côté pour avancer, l’autre pour regarder.' :
+          this.input.touchEnabled ? `Le joystick ou ${key('forward')} pour avancer ; glissez pour regarder.` : `${key('forward')} pour avancer, la souris pour regarder.`],
+        follow: [9, 'SUIVRE LE RAYON', 'Aziz fait respirer la lumière. Marchez dans son sens.'],
+        aim: [2.5, 'VISER LE SCEAU', 'Approchez et placez-le au centre du regard.'],
+        focus: [1.5, 'RESSERRER LE FAISCEAU', `${key('signal')} transmet le signal : Aziz passe en Focalisé.`],
+        charge: [1.5, 'CHARGER', `${key('interact')}, puis restez près du sceau dans la lumière.`],
+        wake: [0, 'AZIZ VACILLE', `Quand le rayon baisse, ${key('call')} : appelez-le avant le noir.`],
+        lamp: [0, 'MÉNAGER L’HUILE', `${key('lamp')} coupe la lampe. Le bruit et l’obscurité attirent les menaces.`]
+      }[step] || [];
+      const shown = !!step && !this.profile.onboardingComplete && waited >= delay;
+      tutorial.classList.toggle('visible', shown);
+      if (shown) tutorial.innerHTML = `<b>${title}</b><span>${text}</span>`;
     }
 
     loop(now) {
@@ -2473,6 +2589,11 @@
       const size = pixelsPerUnit * dimensions.unitScale;
       context.save();
       context.translate(0, -dimensions.bottom * size);
+      // Mêmes postures qu'en 3D, appliquées depuis les pieds.
+      const pose = Visuals.enemyPose(sprite, Data.THREATS[sprite.type].strike), foot = dimensions.bottom * size;
+      context.translate(0, foot);
+      context.transform(1 + pose.lunge * .3, 0, pose.slump * .22, 1 + pose.raise * pose.stretch - pose.slump * .3, 0, 0);
+      context.translate(0, -foot);
       const color = Data.THREATS[sprite.type].color;
       context.fillStyle = '#050403';
       context.strokeStyle = color;
@@ -2546,8 +2667,11 @@
         context.fillStyle = sprite.state === 'stunned' ? '#fff6cf' : '#f3a654';
         context.shadowColor = context.fillStyle;
         context.shadowBlur = 8;
-        context.fillRect(-size * .07, -size * .31, size * .035, size * .025);
-        context.fillRect(size * .035, -size * .31, size * .035, size * .025);
+        const glare = 1 + pose.raise * 1.4;
+        context.fillRect(-size * .07, -size * .31, size * .035 * glare, size * .025 * glare);
+        context.fillRect(size * .035, -size * .31, size * .035 * glare, size * .025 * glare);
+        // Ombre ouverte : une fente claire, lisible sans couleur.
+        if (sprite.exposed) context.fillRect(-size * .02, -size * .12, size * .04, size * .42);
       }
       context.restore();
     }
@@ -2558,6 +2682,7 @@
         ...object,
         active: object.id === this.ritual?.id || object.id === this.challenge?.objectId,
         color: object.done ? '#91b9a1' : object.type === 'archive' ? '#91c4cf' :
+          object.reply && canOperateObjective('memory', this.aziz).ok ? ['#efe6c4', '#d8452f', '#8fb4e6', '#ffb040'][object.sequenceSlot] :
           object.type === this.level.kind ? (canOperateObjective(this.level.kind, this.aziz).ok ? '#f4ce73' : '#86633d') : '#aa7d43',
         enemy: false
       }));

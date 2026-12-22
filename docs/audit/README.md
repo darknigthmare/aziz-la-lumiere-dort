@@ -13,10 +13,12 @@ Le livrable central est [AZIZ_Audit_Complet_2026-11-04.xlsx](AZIZ_Audit_Complet_
 | État du suivi | Lignes | Portée |
 |---|---:|---|
 | Corrigé et vérifié | 23 | Règles ciblées exécutées avec succès dans Node/VM ; aucune validation matérielle implicite |
-| Implémenté — recette visuelle restante | 29 | Code intégré et contrôles automatisés ; lecture, confort ou parcours réel encore à valider |
-| Partiellement implémenté | 3 | Une partie livrée, suite explicitement décrite |
-| À planifier | 17 | Chantier ouvert |
+| Implémenté — recette visuelle restante | 36 | Code intégré et contrôles automatisés ; lecture, confort ou parcours réel encore à valider |
+| Partiellement implémenté | 6 | Une partie livrée, suite explicitement décrite |
+| À planifier | 7 | Chantier ouvert |
 | **Total** | **72** | Aucun pourcentage de complétude globale du jeu n’est calculé |
+
+**Suivi du 22 décembre 2026 (PR #9).** Dix chantiers « À planifier » ont changé d’état : WD-001, 002, 005, 007, 014, 017 et 042 sont implémentés et attendent une recette humaine ; WD-003, 012 et 033 sont partiels. Aucun n’est déclaré vérifié : les preuves sont des tests Node, des captures et un joueur automatique, pas une partie jouée par une personne.
 
 La nature des actions reste **24 corrections, 33 améliorations et 15 ajouts** ; les priorités restent **25 P1, 44 P2 et 3 P3**. Les efforts du registre sont des estimations, pas des délais garantis.
 
@@ -93,7 +95,7 @@ Le diagnostic a confirmé git, uvx et Codex disponibles ; Claude Code et les int
 
 Les tests VM emploient des méthodes réelles et des dépendances simulées. Ils ne valident pas les pixels, une campagne jouée, l’écoute, la manette physique, le confort tactile, la migration PWA réelle ou les performances du matériel. L’état **READY** d’un déploiement prouve la livraison de l’artefact, pas ces parcours.
 
-Les 17 chantiers encore à planifier couvrent notamment l’architecture propre à chaque chapitre, la lumière réfléchie visible, la mise en scène du puits et des souvenirs, l’arène finale, les décors modulaires, l’animation des intentions, l’explication diégétique du faisceau, les budgets de performance, l’économie de lumière et les recettes humaines. Le registre conserve pour chacun critères, dépendances et effort estimé.
+Les 7 chantiers encore à planifier sont la mise en scène du puits (WD-004), l’accord entre lumière dessinée et lumière efficace (WD-015), les épilogues reliés aux événements joués (WD-038), la recette humaine de quatre styles de jeu (WD-043), l’économie de lumière (GP-019), le découpage du moteur (RT-006) et la centralisation des textes (RT-007). Le registre conserve pour chacun critères, dépendances et effort estimé.
 
 ```bash
 npm run release:prepare

@@ -18,7 +18,7 @@ function play(difficulty, { limit = 5400 } = {}) {
     down: (...codes) => codes.some(code => held.has(code)),
     take: (...codes) => { const hit = codes.find(code => pressed.has(code)); return hit ? pressed.delete(hit) : false; }
   });
-  let chapter = -1, since = 0, time = 0, stuck = 0, deaths = 0, goal = null, planned = -1, path = [], tick = 0, fleeing = false;
+  let chapter = -1, since = 0, time = 0, stuck = 0, deaths = 0, goal = null, planned = -1, path = [], tick = 0, fleeing = false, blocked = 0;
   const note = () => ({ chapter: game.level.id, seconds: Math.round(time - since), hits: game.chapterStats.hits, health: Math.round(game.player.health), deaths: game.stats.deaths - deaths });
 
   while (game.mode !== 'ending' && time < limit) {
@@ -32,8 +32,13 @@ function play(difficulty, { limit = 5400 } = {}) {
 
     // Le Pharaon est invulnérable avant les miroirs, mais plus lent que la marche : on le contourne.
     const hunter = level.finale && !game.objectiveComplete && level.enemies.find(enemy => enemy.type === 'pharaoh');
-    if (hunter) fleeing = reach(hunter) < (fleeing ? 5 : 2.4);
-    const route = (target, grid = hunter ? level.grid.map((row, y) => row.map((cell, x) => Math.hypot(x + .5 - hunter.x, y + .5 - hunter.y) < 1.6 && reach({ x: x + .5, y: y + .5 }) > .8 ? 1 : cell)) : level.grid) => Mechanics.findGridRoute(grid, player, target).path;
+    // Quand il barre la route trop longtemps, on provoque son coup, on recule, puis on passe pendant qu'il est à découvert.
+    if (planned !== game.chapterIndex + game.objectiveCount) blocked = 0;
+    const spent = hunter && (hunter.rest > .3 || hunter.stun > .3), bait = hunter && !spent && !(hunter.wind > 0) && (blocked += DT) > 45;
+    if (hunter) fleeing = !spent && !bait && reach(hunter) < (fleeing ? 5 : 2.4);
+    // Franchir le seuil termine le chapitre : on le contourne tant qu'il reste autre chose à prendre.
+    const exitless = level.grid.map((row, y) => row.map((cell, x) => goal !== level.exit && reach(level.exit) > .72 && x === Math.floor(level.exit.x) && y === Math.floor(level.exit.y) ? 1 : cell));
+    const route = (target, grid = hunter && !spent && !bait ? level.grid.map((row, y) => row.map((cell, x) => Math.hypot(x + .5 - hunter.x, y + .5 - hunter.y) < 1.6 && reach({ x: x + .5, y: y + .5 }) > .8 ? 1 : cell)) : exitless) => Mechanics.findGridRoute(grid, player, target).path;
     const left = type => level.objects.filter(object => object.type === type && !object.done);
     // Un objet derrière un voile encore fermé n'est pas un but.
     const nearest = list => list.sort((a, b) => a.route - b.route)[0];
@@ -50,6 +55,9 @@ function play(difficulty, { limit = 5400 } = {}) {
     if (boss) { goal = boss; want = 'focus'; }
     if (goal.type === 'mirror' && !goal.revealed || goal.type === 'finalMirror' && !goal.revealed) want = 'sweep';
 
+    if (bait) goal = hunter;
+    else if (goal === hunter) goal = null;
+    if (hunter && !goal) { planned = -1; goal = level.objects.find(object => object.id === game.beam.target); }
     if (hunter && fleeing) {
       const refuge = [level.start, level.exit, ...level.objects].map(({ x, y }) => ({ x, y })).filter(point => route(point, level.grid).length).map(point => ({ point, gap: Math.hypot(point.x - hunter.x, point.y - hunter.y), steps: route(point).length || 12 + route(point, level.grid).length })).filter(item => item.gap > 6).sort((a, b) => b.gap - b.steps * .5 - a.gap + a.steps * .5)[0];
       if (refuge && tick % 30 === 0 || goal.id === hunter.id) goal = refuge?.point || goal;
@@ -76,7 +84,7 @@ function play(difficulty, { limit = 5400 } = {}) {
       if (tick % 6 === 0 || !path.length) path = route(goal);
       if (!path.length) path = route(goal, level.grid);
       // La case occupée fait partie du chemin : y revenir ferait osciller.
-      while (path.length && (reach(path[0]) < .15 || path.length > 1 && reach(path[1]) < 1.02)) path.shift();
+      while (path.length && (reach(path[0]) < .15 || path.length > 1 && reach(path[1]) < 1.02 && Math.min(Math.abs(path[1].x - player.x), Math.abs(path[1].y - player.y)) < .25)) path.shift();
       walk = path[0] || goal;
       aim = walk;
     }

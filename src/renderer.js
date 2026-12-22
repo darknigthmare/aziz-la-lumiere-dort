@@ -499,16 +499,18 @@
       const wading = sprite.enemy && state.level.water?.[Math.floor(sprite.y)]?.[Math.floor(sprite.x)] ? .16 : 0;
       const sunk = (this.sinks[sprite.id] ?? wading) + (wading - (this.sinks[sprite.id] ?? wading)) * .12;
       if (sprite.enemy) this.sinks[sprite.id] = sunk;
+      const pose = sprite.enemy ? Visuals.enemyPose(sprite, AZIZ_DATA.THREATS[sprite.type].strike) : null;
+      const reach = pose && pose.raise + pose.lunge + pose.slump > 0 ? .3 : 0;
       const radial = ['pylon', 'bell', 'echo', 'oil'].includes(type);
       const pixels = sprite.scale * dimensions.height * factor;
       // LOD : le nombre de pas suit la taille à l'écran, les détails secondaires disparaissent au loin.
       const steps = Math.round(Math.max(28, Math.min(tier.objectSteps * 1.2, 24 + pixels * .32)));
       this.draw(`object:${type}`, {
-        uRect: [x(sprite.left - padX), y(sprite.baseY + padY + sprite.scale * sunk), x(sprite.right + padX), y(sprite.top - padY)],
-        uFade: sprite.fade || 0, uObject: [sprite.x, sprite.y, sprite.type === 'lotus' ? -.06 : sprite.type === 'papyrus' ? -.10 : -sunk, 0], uHeight: dimensions.height, uHalf: [dimensions.width * .62 + .06, type === 'jackal' ? .46 : type === 'guardian' ? .48 : flora(type) ? dimensions.width * .62 : .30],
+        uRect: [x(sprite.left - padX), y(sprite.baseY + padY + sprite.scale * sunk), x(sprite.right + padX), y(sprite.top - padY - sprite.scale * dimensions.height * (pose?.raise && pose.stretch > .5 ? .9 : reach))],
+        uFade: sprite.fade || 0, uObject: [sprite.x, sprite.y, sprite.type === 'lotus' ? -.06 : sprite.type === 'papyrus' ? -.10 : -sunk, 0], uHeight: dimensions.height * (pose?.raise && pose.stretch > .5 ? 1.9 : 1 + reach * .6), uPose: pose ? [pose.raise, pose.lunge, pose.slump, sprite.exposed ? 1 : type === 'pharaoh' && state.objectiveComplete ? -1 : 0] : [0, 0, 0, 0], uHalf: [dimensions.width * .62 + .06 + reach * .5, reach ? .85 : type === 'jackal' ? .46 : type === 'guardian' ? .48 : flora(type) ? dimensions.width * .62 : .30],
         uYaw: Number.isFinite(sprite.facing) ? sprite.facing : radial ? sprite.x * 1.7 : Math.atan2(player.y - sprite.y, player.x - sprite.x), uAccent: linear(sprite.enemy ? '#a8602c' : sprite.color),
-        uS0: [sprite.orientation || 0, sprite.revealed ? sprite.targetOrientation || 0 : -1, sprite.done && !['archive', 'oil', 'flash'].includes(sprite.type) ? 1 : 0, sprite.active ? 1 : 0],
-        uS1: [sprite.progress || 0, !sprite.done && sprite.attempts > 0 && sprite.orientation !== sprite.targetOrientation ? 1 : 0, sprite.open || (sprite.type === 'door' && (sprite.done || sprite.used)) || ['chase', 'investigate'].includes(sprite.state) ? 1 : 0, options.reduceMotion ? 0 : state.elapsed % 3600],
+        uS0: [type === 'memory' ? sprite.sequenceSlot : sprite.orientation || 0, sprite.revealed ? sprite.targetOrientation || 0 : -1, sprite.done && !['archive', 'oil', 'flash'].includes(sprite.type) ? 1 : 0, sprite.active ? 1 : 0],
+        uS1: [sprite.progress || 0, !sprite.done && sprite.attempts > 0 && sprite.orientation !== sprite.targetOrientation ? 1 : 0, sprite.open || (sprite.type === 'door' && (sprite.done || sprite.used)) || ['chase', 'investigate', 'strike'].includes(sprite.state) ? 1 : 0, options.reduceMotion ? 0 : state.elapsed % 3600],
         uLegible: options.highContrast ? 4 : 1, uEye: sprite.state === 'stunned' ? 1 : 0, uObjectSteps: steps, uDetail: pixels > 60 ? tier.detail : 0
       }, scene, { vertices: 4 });
       return true;
