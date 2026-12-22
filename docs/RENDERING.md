@@ -45,9 +45,12 @@ AZIZ n'embarque ni Lumen, ni Nanite, ni Unreal Engine.
   d'ondes sur grille réagit aux pas, aux menaces, à la pluie et aux gouttes. La surface
   combine réfraction, absorption selon l'épaisseur, reflets de l'image puis reflets
   tracés, Fresnel et poussière de rive ; les caustiques éclairent le fond et les murs.
+  Lotus bleus et papyrus y poussent : décor seulement, on les traverse.
+- **Défaite d'une menace.** Elle se dissout en braises pendant 1,6 s ; elle est déjà
+  inoffensive et cet état n'est pas sauvegardé.
 - **Colonnes.** Fûts papyriformes tracés avec les murs ; elles arrêtent lumière et regard.
 - **Coût.** Une sonde sur deux est recalculée par image, les rebonds traitent les colonnes
-  comme des cylindres, la brume ne teste que quatre occultants et chaque objet est tracé
+  comme des cylindres, la brume est calculée au quart des pixels avec quatre occultants, et chaque objet est tracé
   dans une boîte ajustée à son volume.
 
 ## Plans des chapitres

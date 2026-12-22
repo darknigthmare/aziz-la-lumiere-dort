@@ -216,10 +216,10 @@ void main(){ ivec2 px=ivec2(gl_FragCoord.xy); vec4 s=texelFetch(uScene,px,0); oC
   oColor=vec4(min(col,vec3(60.)),t); }`;
 
   /* Diffusion volumétrique : poussière, brume, faisceaux et rayons de lune par les brèches. */
-  const VOLUME = `${HEAD}${SKY}${WORLD}${LIGHT}
-uniform sampler2D uScene; uniform sampler3D uNoise; uniform vec2 uResolution,uWindDir; uniform int uSteps,uDetail; uniform float uFrame,uFogDensity,uRain,uParticles,uWind; layout(location=0) out vec4 oColor;
+  const FOG = `${HEAD}${SKY}${WORLD}${LIGHT}
+uniform sampler2D uScene; uniform sampler3D uNoise; uniform vec2 uResolution,uWindDir; uniform int uSteps,uDetail; uniform float uFrame,uFogDensity,uWind; layout(location=0) out vec4 oColor;
 float hg(float c,float g){ return (1.-g*g)/pow(1.+g*g-2.*g*c,1.5)*.25; }
-void main(){ vec4 s=texelFetch(uScene,ivec2(gl_FragCoord.xy),0); vec3 d=camRay(gl_FragCoord.xy,uResolution),rd=normalize(d); float len=length(d),end=min(s.a,13.); 
+void main(){ ivec2 at=min(ivec2(gl_FragCoord.xy)*2,ivec2(uResolution)-1); vec2 frag=vec2(at)+.5; vec4 s=texelFetch(uScene,at,0); vec3 d=camRay(frag,uResolution),rd=normalize(d); float len=length(d),end=min(s.a,13.); 
   if(s.a>100.) end=min((RZ-uCam.z)/max(d.z,.02),13.);
   float ign=fract(52.9829189*fract(dot(gl_FragCoord.xy+5.588238*mod(uFrame,64.),vec2(.06711056,.00583715)))); vec3 acc=vec3(0); float T=1.,prev=0.; float mp=hg(dot(rd,uMoonDir),.55)+.12;
   for(int i=0;i<uSteps;i++){ float f=(float(i)+ign)/float(uSteps); float t=end*f*mix(f,1.,.35); float ds=(end*(float(i)+1.)/float(uSteps)*mix((float(i)+1.)/float(uSteps),1.,.35)-prev)*len; prev=end*(float(i)+1.)/float(uSteps)*mix((float(i)+1.)/float(uSteps),1.,.35);
@@ -227,7 +227,14 @@ void main(){ vec4 s=texelFetch(uScene,ivec2(gl_FragCoord.xy),0); vec3 d=camRay(g
     float den=(uFogDensity*(.35+1.3*nz*nz*2.)*(1.+1.4*exp(-p.z*4.))+uDust*E*(.10+.35*nz)+.012); vec3 l,q=vec3(0);
     vec3 a=lampAt(p,l); if(uDetail>1&&a.r>.01) a*=occlusion(p,uLampPos); q+=a*.10; q+=projAt(p,l)*.11; float m=moonAt(p); if(m>0.) q+=(uMoonColor*uMoonT*mp*1.0+vec3(.6,.7,1.)*uBolt.x*.5)*m;
     q+=giAt(vec3(p.xy,.5),vec3(0))*.35; q+=vec3(1.,.95,.85)*uFlash*.6/(1.+t*t); q*=mix(vec3(1.),vec3(1.,.72,.45),sat(uDust*E)); float e=exp(-den*ds); acc+=T*q*(1.-e)*1.25; T*=e; }
-  vec3 c=s.rgb*T+acc;
+  oColor=vec4(acc,T); }`;
+
+  /* Recomposition de la brume guidée par la profondeur, puis particules à pleine résolution. */
+  const VOLUME = `${HEAD}${SKY}${WORLD}${LIGHT}
+uniform sampler2D uScene,uFog; uniform vec2 uResolution,uWindDir; uniform float uRain,uParticles,uWind; layout(location=0) out vec4 oColor;
+void main(){ ivec2 at=ivec2(gl_FragCoord.xy),top=textureSize(uFog,0)-1; vec4 s=texelFetch(uScene,at,0); vec3 d=camRay(gl_FragCoord.xy,uResolution); ivec2 b=at/2; vec2 f=vec2(at-b*2)*.5; vec4 fog=vec4(0); float sum=0.;
+  for(int i=0;i<4;i++){ ivec2 o=ivec2(i&1,i>>1),q=min(b+o,top); float z=texelFetch(uScene,min(q*2,ivec2(uResolution)-1),0).a,w=(o.x==1?f.x:1.-f.x)*(o.y==1?f.y:1.-f.y)+.02; w/=.02+abs(min(z,13.)-min(s.a,13.)); fog+=texelFetch(uFog,q,0)*w; sum+=w; }
+  fog/=sum; vec3 c=s.rgb*fog.a+fog.rgb;
   // Particules ancrées au monde : pluie sous les brèches, sable poussé par le vent, poussière dans les faisceaux.
   if(uParticles>0.){ float hl=length(d.xy); for(int i=0;i<6;i++){ float r=.85*pow(1.45,float(i)),t=r/hl; if(t>s.a&&s.a<100.) break; vec3 p=uCam+d*t; if(p.z<0.||p.z>RZ) continue; float az=atan(d.y,d.x); vec3 li; 
       vec3 L=lampAt(p,li)*.35+projAt(p,li)*.3+giAt(vec3(p.xy,.5),vec3(0))*1.2+uMoonColor*moonAt(p)*uMoonT+vec3(.012,.014,.018);
@@ -382,6 +389,10 @@ vec2 mirrorDisc(vec3 p,float cz,vec2 R){ vec3 q=p-vec3(0,.02,cz); vec3 e=vec3(q.
     sarcophagus: `vec2 r=vec2(sbox(p-vec3(0,0,.045),vec3(.30,.22,.045),.010),1.); r=U(r,vec2(sbox(p-vec3(0,-.15,.56),vec3(.27,.035,.50),.010),1.)); vec3 q=vec3(abs(p.x),p.yz); float z=p.z,w=.135+.075*smoothstep(.15,.72,z)-.10*smoothstep(.80,.96,z); float b=(length(vec2(p.x/w,(p.y+.03)/(w*.72)))-1.)*w*.66; b=max(b,max(.09-z,z-.86)); b=sm(b,ell(p-vec3(0,.035,.155),vec3(.125,.115,.075)),.05); b=sm(b,ell(p-vec3(0,-.02,.955),vec3(.120,.110,.125)),.05); r=U(r,vec2(b*.9,24.)); r=U(r,vec2(max(abs(b)-.006,abs(p.y+.035)-.008)*.9,23.));
       r=U(r,vec2(face(p-vec3(0,.052,.935),.088),23.)); float ne=cone(q,vec3(.096,.045,.95),vec3(.088,.108,.735),.036,.030); ne=sm(ne,ell(p-vec3(0,-.002,.985),vec3(.118,.108,.092)),.03); ne=max(ne,-max(ell(p-vec3(0,.115,.915),vec3(.074,.085,.100)),-p.y)); r=U(r,vec2(ne,19.)); float ar=min(cap(p,vec3(-.165,.075,.66),vec3(.055,.140,.725),.024),cap(p,vec3(.165,.075,.63),vec3(-.055,.140,.685),.024)); ar=sm(ar,hand(p,vec3(.066,.142,.728),vec3(.090,.138,.742)),.015); ar=sm(ar,hand(p,vec3(-.066,.142,.688),vec3(-.090,.138,.700)),.015); r=U(r,vec2(ar,23.)); r=U(r,vec2(cone(p,vec3(0,.118,.86),vec3(0,.142,.76),.011,.018),24.));
       vec3 e=q-vec3(.0,.128,.545); float wing=9.; for(int i=0;i<4;i++){ float f=float(i); wing=min(wing,cone(e,vec3(.015,.0,-f*.010),vec3(.165-f*.022,-.062+f*.008,.040-f*.028),.010,.005)); } r=U(r,vec2(wing,23.)); for(int i=0;i<3;i++){ float h=.44-float(i)*.095; r=U(r,vec2(max(abs(b+.001)-.006,abs(z-h)-.009)*.9,23.)); } r=U(r,vec2(max(max(b-.006,abs(p.x)-.016),max(abs(z-.33)-.15,-p.y))*.9,23.)); return r;`,
+    lotus: `vec2 r=vec2(9.,26.); float sway=sin(uS1.w*.9+uObject.x*3.)*.006; for(int i=0;i<3;i++){ float f=float(i),a=f*2.15+.5,R=.098+.022*f; vec2 c=vec2(cos(a),sin(a))*(.150+.020*f)+sway; vec3 q=p-vec3(c,.013); q.xy=rot(a*2.)*q.xy; float l=length(q.xy),lip=.010*pow(sat(l/R),7.); float d=max(l-R-.003*sin(atan(q.y,q.x)*9.),abs(q.z-lip-.0015*sin(atan(q.y,q.x)*14.)*l/R)-.0028); d=max(d,-max(abs(q.y)-q.x*.26,-q.x)); r=U(r,vec2(d*.75,26.)); }
+      vec3 w=p-vec3(-.015+sway*2.,.0,.052); r=U(r,vec2(cap(p,vec3(.03,.01,-.26),vec3(-.015+sway*2.,.0,.045),.006),26.)); if(length(w)<.14){ for(int i=0;i<2;i++){ float f=float(i),an=atan(w.y,w.x)+f*.39,k=round(an*8./(2.*PI))*PI*.25-f*.39; vec3 q=w; q.xy=mat2(cos(k),-sin(k),sin(k),cos(k))*q.xy; float t=mix(.42,.95,f),R=mix(.040,.030,f); q.xz=vec2(q.x*cos(t)+q.z*sin(t),-q.x*sin(t)+q.z*cos(t)); r=U(r,vec2(ell(q-vec3(R+.004,0,-q.y*q.y*0.-.006*sat(q.x*18.)),vec3(R,.0145,.0055))*.8,27.)); } r=U(r,vec2(ell(w-vec3(0,0,.012),vec3(.012,.012,.014)),23.)); } else r=U(r,vec2(length(w)-.10,27.));
+      r=U(r,vec2(cap(p,vec3(.02,-.09,-.24),vec3(-.055,-.115,.095),.0052),26.)); return U(r,vec2(ell(p-vec3(-.060,-.117,.118),vec3(.017,.017,.034)),27.)); `,
+    papyrus: `vec2 r=vec2(9.,26.); for(int i=0;i<8;i++){ float f=float(i),a=f*2.4,h=.56+.40*h11(f+2.),sw=sin(uS1.w*.8+f*1.7)*.010; vec2 b=vec2(cos(a),sin(a))*.035*sqrt(f+.5); vec3 lo=vec3(b,-.26),hi=vec3(b*2.3+vec2(sw,sw*.6),h); vec3 q=p-hi; r=U(r,vec2(cone(p,lo,hi,.0095,.0055),26.)); float l=length(q); if(l<.17){ float an=atan(q.y,q.x); for(int j=0;j<2;j++){ float g=float(j)*.31,k=round((an+g)*10./(2.*PI))*PI*.2-g; vec3 w=q; w.xy=mat2(cos(k),-sin(k),sin(k),cos(k))*w.xy; vec3 tip=j==0?vec3(.098,0,.030):vec3(.062,0,.082); float d=min(cap(w,vec3(0),tip*vec3(.6,1.,1.35),.0030),cap(w,tip*vec3(.6,1.,1.35),tip,.0028)); r=U(r,vec2(d*.8,26.)); } } else r=U(r,vec2(l-.125,26.)); } return r;`,
     jars: `vec2 r=vec2(sbox(p-vec3(0,0,.05),vec3(.36,.22,.05),.010),1.); r=U(r,vec2(sbox(p-vec3(0,0,.108),vec3(.33,.19,.010),.004),2.)); for(int i=0;i<4;i++){ float f=float(i); vec3 q=p-vec3(-.225+f*.15,.03-.05*mod(f,2.),.118); q.xy=rot(sin(f*5.)*.35)*q.xy; float l=length(q.xy),z=q.z,R=.036+.032*smoothstep(0.,.17,z)-.030*smoothstep(.19,.26,z); float b=max(l-R,max(-z,z-.25))*.8; r=U(r,vec2(b,i==1||i==3?1.:5.)); r=U(r,vec2(length(vec2(l-.040,z-.245))-.007,23.)); r=U(r,vec2(max(abs(l-R-.001)-.003,abs(z-.15)-.030)*.8,24.));
         vec3 h=q-vec3(0,0,.305); vec3 e=vec3(abs(h.x),h.yz); float d; if(i==0) d=face(h,.046); else { d=ell(h,vec3(.036,.038,.042)); if(i==1){ d=sm(d,cone(h,vec3(0,.02,-.004),vec3(0,.085,-.018),.022,.012),.02); d=sm(d,cone(e,vec3(.020,-.004,.030),vec3(.032,-.010,.090),.015,.003),.012); } else if(i==2){ d=sm(d,cone(h,vec3(0,.024,.0),vec3(0,.066,-.014),.020,.004),.012); d=sm(d,length(e-vec3(.022,.026,.010))-.009,.006); } else { d=sm(d,ell(h-vec3(0,.034,-.012),vec3(.024,.026,.018)),.02); d=sm(d,ell(e-vec3(.034,-.004,.018),vec3(.013,.009,.018)),.012); d=sm(d,ell(e-vec3(.024,.020,.012),vec3(.013,.010,.009)),.01); } } r=U(r,vec2(d*.9,i==1?25.:i==0?23.:1.)); } vec3 a=p-vec3(.02,-.12,.118); float l=length(a.xy),R=.030+.055*smoothstep(0.,.20,a.z)-.060*smoothstep(.24,.36,a.z)+.016*smoothstep(.44,.48,a.z); r=U(r,vec2(max(l-R,max(-a.z,a.z-.49))*.75,13.)); return r;`
   };
@@ -392,7 +403,7 @@ vec2 mirrorDisc(vec3 p,float cz,vec2 R){ vec3 q=p-vec3(0,.02,cz); vec3 e=vec3(q.
   const family = type => FAMILY[type] || (Object.hasOwn(MAPS, type) ? type : 'inscription');
 
   const objectShader = type => `${HEAD}${SKY}${WORLD}${LIGHT}${MATERIAL}
-uniform sampler3D uNoise; uniform vec2 uResolution; uniform vec4 uObject; uniform vec3 uAccent; uniform vec2 uHalf; uniform float uHeight,uYaw,uLegible,uEye; uniform int uObjectSteps,uDetail; layout(location=0) out vec4 oColor;
+uniform sampler3D uNoise; uniform vec2 uResolution; uniform vec4 uObject; uniform vec3 uAccent; uniform vec2 uHalf; uniform float uFade,uHeight,uYaw,uLegible,uEye; uniform int uObjectSteps,uDetail; layout(location=0) out vec4 oColor;
 ${SDF}
 vec2 map(vec3 p){ ${MAPS[type]} }
 #define CARVED vec4(${(CARVED[type] || [0, 0, 0, 1]).map(value => value.toFixed(3)).join(',')})
@@ -403,6 +414,8 @@ void main(){ vec3 d=camRay(gl_FragCoord.xy,uResolution); float len=length(d); ve
   for(int i=0;i<uObjectSteps;i++){ h=map(o+r*t); if(h.x<eps){ hit=true; break; } t+=h.x*.92; if(t>end) break; } if(!hit) discard;
   vec3 lp=o+r*t; float m=h.y; vec2 k=vec2(1,-1); float ep=max(.0012,t*.0009); vec3 n=normalize(k.xyy*map(lp+k.xyy*ep).x+k.yyx*map(lp+k.yyx*ep).x+k.yxy*map(lp+k.yxy*ep).x+k.xxx*map(lp+k.xxx*ep).x);
   float ao=1.; if(uDetail>0){ ao=0.; for(int i=1;i<4;i++){ float s=.022*float(i); ao+=(s-map(lp+n*s).x)/pow(1.8,float(i)); } ao=sat(1.-ao*9.); }
+  // Menace vaincue : elle se défait depuis le haut, avec un liseré de braise.
+  float ember=0.; if(uFade>0.){ float edge=textureLod(uNoise,lp*3.1,0.).r*.75+(1.-sat(lp.z/uHeight))*.55-uFade*1.35; if(edge<0.) discard; ember=smoothstep(.11,0.,edge); }
   vec4 nz=textureLod(uNoise,lp*2.3+uObject.xyx*.37,0.),nf=textureLod(uNoise,lp*7.,0.); float g=nz.r*.5+nf.g*.5; vec3 alb=vec3(.23,.175,.115)*(.5+.95*g),em=vec3(0); float ink=0.;
   // Micro-relief à l'impact seulement : signes gravés, bandelettes, tissage, pelage, métal battu.
   if(uDetail>0){ float px=t/len*uView.y/uView.z/uResolution.y; vec3 bump=vec3(0);
@@ -415,12 +428,15 @@ void main(){ vec3 d=camRay(gl_FragCoord.xy,uResolution); float len=length(d); ve
   else if(m<4.5){ alb=uAccent*.22; em=uAccent*(uS0.w>.5?1.5:.42); ro=.5; } else if(m<5.5){ alb=vec3(.60,.50,.33)*(.7+.5*g); if(lp.z>.02&&fract(lp.z*28.)<.32&&nz.g>.32) alb*=.5; ro=.9; } else if(m<6.5){ alb=vec3(.80,.70,.52); me=1.; ro=.07+.16*smoothstep(.45,.8,g); }
   else if(m<7.5){ alb=vec3(.040,.030,.026)*(.6+g); ro=.5; } else if(m<8.5){ em=uEye>.5?vec3(3.2,3.0,2.2):vec3(2.0,.50,.05); } else if(m<9.5){ alb=vec3(.3,.6,.4); em=vec3(.32,1.15,.60); } else if(m<10.5){ alb=vec3(.5,.2,.1); em=vec3(1.1,.36,.16); } else if(m<11.5){ em=vec3(2.3,1.8,.85); } else if(m<12.5){ alb=vec3(.002); em=uAccent*.05*smoothstep(.0,.9,1.-lp.z); }
   else if(m<13.5){ alb=vec3(.42,.17,.045)*(.6+.8*g); me=.55; ro=.38; } else if(m<14.5){ alb=vec3(.62,.67,.70)*(.8+.3*g); me=.9; ro=.33; } else if(m<15.5){ alb=vec3(.20,.155,.105)*(.35+1.1*g)*mix(.45,1.,smoothstep(.2,.42,nz.g)); ro=.6; } else if(m<16.5){ alb=mix(vec3(.03,.12,.13),vec3(.10,.05,.14),n.x*.5+.5); me=.8; ro=.24; } else if(m<17.5){ alb=vec3(.062,.045,.034)*(.4+1.1*g); ro=.92; } 
+  else if(m>26.5){ float tip=sat(lp.z*9.); alb=mix(vec3(.72,.70,.58),vec3(.20,.27,.62),tip)*(.8+.4*g); em=alb*.035; ro=.5; } // lotus bleu
+  else if(m>25.5){ alb=mix(vec3(.040,.090,.028),vec3(.20,.17,.065),sat(lp.z*.75+nz.r*.7-.25))*(.6+.8*g); ro=.42; } // feuilles et tiges
   else if(m>24.5){ alb=vec3(.018,.016,.017)*(.7+.6*g)+vec3(.09,.07,.05)*smoothstep(.62,.78,nz.g)*smoothstep(-.2,.9,n.z); ro=.26+.3*g; } // laque noire empoussiérée
   else if(m>23.5){ float band_=step(.5,fract(lp.z*26.)); alb=mix(vec3(.020,.060,.150),vec3(.045,.17,.16),band_)*(.55+.8*g); alb=mix(alb,vec3(.23,.175,.115)*(.5+g*.6),smoothstep(.60,.74,nz.a*.5+nf.g*.5)); ro=.5; }
   else if(m>22.5){ alb=mix(vec3(.90,.58,.20),vec3(.26,.15,.06),smoothstep(.50,.72,nz.a*.55+nf.g*.45)*.8); me=.92; ro=.22+.26*g; } // feuille d'or usée
   else if(m>21.5){ alb=vec3(.52,.46,.35)*(.6+.6*g); ro=.45; }
   else if(m>19.5){ alb=vec3(.45,.38,.25); em=uAccent*.45+vec3(.16,.13,.08); ro=.5; }
   else if(m<18.5){ alb=vec3(.27,.265,.25)*(.35+.9*g)*mix(.35,1.,smoothstep(.04,.45,lp.z)); ro=.95; em=vec3(.10,.11,.13)*pow(1.-sat(dot(n,-r)),2.5); } else { float s=step(.5,fract(lp.z*17.+abs(lp.x)*3.)); alb=mix(vec3(.62,.40,.12),vec3(.03,.07,.22),s); me=.7*(1.-s); ro=.35; }
+  em+=vec3(2.6,.85,.16)*ember; alb=mix(alb,vec3(.30,.20,.11),sat(uFade*2.5));
   if(m<1.5) alb=mix(alb,h21(floor(lp.xz*16.))>.5?vec3(.20,.055,.030):vec3(.028,.10,.115),ink*.72); else if(m>23.5&&m<24.5) alb=mix(alb,vec3(.62,.40,.13),ink*.8);
   vec3 N=X*n.x+Y*n.y+Z*n.z,wp=uCam+rd*t; vec3 v=-rd; vec3 col=direct(wp+N*.01,alb,ro,me,N,v,false)+alb*(giAt(wp,N)+uLegible*.022)*ao*(1.-me*.4)+em;
   if(me>.5&&uDetail>0){ vec3 R=reflect(rd,N); vec3 f=alb+(1.-alb)*pow(1.-sat(dot(N,v)),5.); col+=(m>5.5&&m<6.5||uDetail>1?bounce(wp+N*.02,R,ro*5.):giAt(wp,R))*f*(1.-ro*.6)*ao; }
@@ -479,5 +495,5 @@ void main(){ vec2 s=(vec2(gl_FragCoord.x,uOutput.y-gl_FragCoord.y)-uLayout.xy)/u
   vec3 L=vec3(.06,.10,.60)-p; float d=length(L); L/=d; vec3 V=-r,c=a*uAmbient*(1.2+n.z*.5)+e; vec3 li=flame*uState.x*(m>19.5&&m<20.5?0.:1.)*.42/(d*d*7.+.12); vec3 H=normalize(L+V); c+=li*(a*(1.-me)*sat(dot(n,L)*.8+.2)+mix(vec3(.04),a,me)*pow(sat(dot(n,H)),mix(70.,8.,ro))*2.); vec3 K=normalize(vec3(-.4,.7,.6)); c+=(uAmbient*2.+vec3(.02,.022,.028))*(a*sat(dot(n,K))+mix(vec3(.04),a,me)*pow(sat(dot(n,normalize(K+V))),24.)); if(m>19.5&&m<20.5) c+=(uAmbient+.06)*pow(1.-sat(dot(n,V)),3.)*.6;
   c+=flame*glow*.05; c=sat((c*1.45*(2.51*c*1.45+.03))/(c*1.45*(2.43*c*1.45+.59)+.14)); c=pow(c,vec3(1./2.2)); c=(c-.5)*uContrastGain+.5; oColor=vec4(c*uBrightness,1.); }`;
 
-  return Object.freeze({ FULLSCREEN, OBJECT_VERTEX, GI, SCENE, WAVES, WATER, VOLUME, PANORAMA, NOISE, SURFACE, TEMPORAL, BLOOM, FINAL, VIEWMODEL, MAPS, family, objectShader });
+  return Object.freeze({ FULLSCREEN, OBJECT_VERTEX, GI, SCENE, WAVES, WATER, FOG, VOLUME, PANORAMA, NOISE, SURFACE, TEMPORAL, BLOOM, FINAL, VIEWMODEL, MAPS, family, objectShader });
 });

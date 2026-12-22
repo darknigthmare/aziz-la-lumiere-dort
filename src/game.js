@@ -1698,6 +1698,7 @@
         if (enemy.health <= 0) {
           enemy.health = 0;
           enemy.alive = false;
+          enemy.diedAt = this.elapsed;
         }
       }
       this.say('FLASH AU MAGNÉSIUM', .8);
@@ -1776,6 +1777,7 @@
           if (enemy.health <= 0) {
             enemy.health = 0;
             enemy.alive = false;
+            enemy.diedAt = this.elapsed;
             if (enemy.type === 'pharaoh') this.say('Le Pharaon perd son ombre. Le passage est libre.', 4, true);
             continue;
           }
@@ -2248,7 +2250,9 @@
       const decor = this.gpu ? (this.level.decor || []).map((item, index) => ({ ...item, id: `decor-${index}`, decor: true, color: '#6b5a3c', enemy: false })) : [];
       return [
         ...objects, ...decor,
-        ...this.level.enemies.filter(enemy => enemy.alive).map(enemy => ({ ...enemy, enemy: true }))
+        // En WebGL2, une menace vaincue se défait en sable pendant 1,6 s.
+        ...this.level.enemies.filter(enemy => enemy.alive || this.gpu && this.elapsed - enemy.diedAt < 1.6)
+          .map(enemy => ({ ...enemy, enemy: true, fade: enemy.alive ? 0 : (this.elapsed - enemy.diedAt) / 1.6 }))
       ].map(sprite => {
         const dimensions = sprite.enemy ? Visuals.enemyMetrics(sprite.type) : Visuals.propMetrics(sprite.type);
         const projection = Visuals.projectSprite(camera, this.player, sprite, dimensions);
@@ -2270,7 +2274,7 @@
         const side = sprite.dimensions.width * .6 / Math.max(.1, sprite.distance);
         const dx = sprite.x - this.player.x, dy = sprite.y - this.player.y;
         // Un décor occupe sa case : on vise sa face visible, pas son centre.
-        const near = sprite.decor ? Math.max(0, 1 - .74 / Math.max(.75, sprite.distance)) : 1;
+        const near = sprite.decor && !['lotus', 'papyrus'].includes(sprite.type) ? Math.max(0, 1 - .74 / Math.max(.75, sprite.distance)) : 1;
         sprite.hidden = ![0, -side, side].some(offset => this.hasLineOfSight(this.player.x, this.player.y, this.player.x + (dx - dy * offset) * near, this.player.y + (dy + dx * offset) * near));
         sprite.glow = sprite.enemy || sprite.decor ? 0 : sprite.type === 'exit' ? (sprite.open ? 1.3 : .12) : sprite.done ? .22 :
           sprite.type === this.level.kind ? (sprite.active ? 1.4 : .5) : .12;

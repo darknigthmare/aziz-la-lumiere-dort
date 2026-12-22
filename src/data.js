@@ -250,6 +250,14 @@
       objects.push({...take(type[0]),type,id:`${spec.id}-${type}-${i}`,label:FILLER_LABELS[type],text:spec.inscriptions[flavorIndex],used:false});
     }
     const enemies=spec.enemies.map((type,i)=>({...take('vwxyz'[i]),type,id:`${spec.id}-${type}-${i}`,health:THREATS[type].health,stun:0,alert:0,memory:0,state:'dormant',alive:true}));
+    // Papyrus dans les angles des bassins, lotus bleus au large. Purement visuels, on les traverse.
+    const wet=(x,y)=>water[y]?.[x]===1;
+    water.forEach((row,y)=>row.forEach((value,x)=>{
+      if(!value) return;
+      const sx=wet(x-1,y)-wet(x+1,y),sy=wet(x,y-1)-wet(x,y+1),roll=(x*73+y*151+index*37)%29;
+      if(sx&&sy) decor.push({x:x+.5+sx*.14,y:y+.5+sy*.14,type:'papyrus',facing:roll});
+      else if(roll%4===0) decor.push({x:x+.5-(sx?sx*.16:(roll%5-2)*.08),y:y+.5-(sy?sy*.16:(roll%3-1)*.12),type:'lotus',facing:roll});
+    }));
     return {...spec,index,w,h,grid,water,decor,objects,enemies,start,exit};
   }
   const CHAPTERS=CHAPTER_SPECS.map(buildChapter);

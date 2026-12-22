@@ -100,6 +100,30 @@ test('Bassins : le champ de rive dépasse la moitié dans l’eau, jamais au sec
   }
 });
 
+test('Bassins : les plantes restent dans l’eau et ne bloquent rien', () => {
+  for (const level of Data.CHAPTERS) {
+    const flora = level.decor.filter(item => ['lotus', 'papyrus'].includes(item.type));
+    assert.ok(flora.length >= 4, level.id);
+    for (const { x, y } of flora) assert.deepEqual([level.water[Math.floor(y)][Math.floor(x)], level.grid[Math.floor(y)][Math.floor(x)]], [1, 0], level.id);
+  }
+});
+
+test('Dissolution : une menace vaincue reste visible 1,6 s en WebGL2, jamais en Canvas ni dans la sauvegarde', () => {
+  const game = createGame(environment(), 0), [enemy] = game.level.enemies;
+  Object.assign(game.player, { x: enemy.x - 1, y: enemy.y, a: 0, flashes: 1 });
+  enemy.health = 1;
+  game.flash();
+  const camera = { width: 640, height: 360, focal: 400, horizon: 180, eyeHeight: .65 };
+  const seen = () => game.visibleSprites(camera).some(sprite => sprite.id === enemy.id);
+  assert.equal(enemy.alive, false);
+  assert.equal(seen(), false);
+  game.gpu = {};
+  assert.equal(seen(), true);
+  assert.equal('diedAt' in game.snapshot().enemyStates[0], false);
+  game.elapsed += 1.7;
+  assert.equal(seen(), false);
+});
+
 function gpuGame(result) {
   const game = createGame(environment(), 0), calls = [];
   game.canvas = { width: 640, height: 360 };

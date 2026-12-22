@@ -78,7 +78,7 @@
       gl.bindVertexArray(gl.createVertexArray());
       gl.disable(gl.DITHER);
       for (const [name, source] of Object.entries({ panorama: Shaders.PANORAMA, noise: Shaders.NOISE, surface: Shaders.SURFACE, gi: Shaders.GI,
-        scene: Shaders.SCENE, waves: Shaders.WAVES, water: Shaders.WATER, volume: Shaders.VOLUME, temporal: Shaders.TEMPORAL, bloom: Shaders.BLOOM, final: Shaders.FINAL, viewmodel: Shaders.VIEWMODEL })) this.compile(name, Shaders.FULLSCREEN, source);
+        scene: Shaders.SCENE, waves: Shaders.WAVES, water: Shaders.WATER, fog: Shaders.FOG, volume: Shaders.VOLUME, temporal: Shaders.TEMPORAL, bloom: Shaders.BLOOM, final: Shaders.FINAL, viewmodel: Shaders.VIEWMODEL })) this.compile(name, Shaders.FULLSCREEN, source);
       this.glyphs = this.texture(gl.TEXTURE_2D, gl.RGBA8, 1024, 1024, { mips: true, linear: true });
       gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, drawGlyphs());
       gl.generateMipmap(gl.TEXTURE_2D);
@@ -400,7 +400,7 @@
       const unstable = !still && projector.link < 28 && Math.floor(elapsed * 9) % 5 === 0 ? .25 : 1;
       const phase = this.frame % 16 + 1, halton = base => { let f = 1, r = 0, i = phase; while (i) { f /= base; r += f * (i % base); i = Math.floor(i / base); } return r - .5; };
       const jitter = [halton(2), halton(3)];
-      const occluders = state.sprites.filter(sprite => sprite.type !== 'exit' && sprite.type !== 'door' && sprite.distance < 8).sort((a, b) => a.distance - b.distance).slice(0, 7);
+      const occluders = state.sprites.filter(sprite => !['exit', 'door', 'lotus'].includes(sprite.type) && !(sprite.fade > .5) && sprite.distance < 8).sort((a, b) => a.distance - b.distance).slice(0, 7);
       const columns = this.columns.map(item => ({ ...item, distance: Math.hypot(item.x - player.x, item.y - player.y), dimensions: { width: .74, height: 1.2 } }))
         .filter(item => item.distance < 6).sort((a, b) => a.distance - b.distance).slice(0, 10 - occluders.length);
       occluders.push(...columns);
@@ -457,8 +457,10 @@
       }
 
       // 3. Brume, faisceaux, pluie et poussière.
-      const volume = this.target('volume', w, h);
-      this.draw('volume', { uScene: surface.texture, uSteps: tier.steps, uFogDensity: .018 + weather.fog * .06, uParticles: calm ? 0 : 1, uOccN: Math.min(4, occluders.length) }, volume);
+      // La diffusion est lisse : calculée au quart des pixels, puis recalée sur les contours.
+      const fog = this.target('fog', Math.ceil(w / 2), Math.ceil(h / 2)), volume = this.target('volume', w, h);
+      this.draw('fog', { uScene: surface.texture, uSteps: tier.steps, uFogDensity: .018 + weather.fog * .06, uOccN: Math.min(4, occluders.length) }, fog);
+      this.draw('volume', { uScene: surface.texture, uFog: fog.texture, uParticles: calm ? 0 : 1 }, volume);
 
       // 4. Accumulation temporelle à la résolution de sortie.
       const history = this.target(`history${this.frame & 1}`, width, height), output = this.target(`history${1 - (this.frame & 1)}`, width, height);
@@ -486,8 +488,9 @@
 
     drawObject(sprite, state, tier, scene, factor) {
       const { camera, player, options } = state, { dimensions } = sprite;
-      if (sprite.hidden || sprite.scale * dimensions.height * factor < 2) return false;
-      const type = Shaders.family(sprite.type), padX = sprite.scale * (dimensions.width * .22 + .05), padY = sprite.scale * (dimensions.height * .14 + .05);
+      const flora = type => type === 'lotus' || type === 'papyrus';
+      if (sprite.hidden || flora(sprite.type) && sprite.distance < .34 || sprite.scale * dimensions.height * factor < 2) return false;
+      const type = Shaders.family(sprite.type), padX = sprite.scale * (dimensions.width * (flora(sprite.type) ? .5 : .22) + .05), padY = sprite.scale * (flora(sprite.type) ? .45 : dimensions.height * .14 + .05);
       const x = value => value / camera.width * 2 - 1, y = value => 1 - value / camera.height * 2;
       // Une menace descend dans le bassin au lieu de marcher sur l'eau.
       const wading = sprite.enemy && state.level.water?.[Math.floor(sprite.y)]?.[Math.floor(sprite.x)] ? .16 : 0;
@@ -499,7 +502,7 @@
       const steps = Math.round(Math.max(28, Math.min(tier.objectSteps * 1.2, 24 + pixels * .32)));
       this.draw(`object:${type}`, {
         uRect: [x(sprite.left - padX), y(sprite.baseY + padY + sprite.scale * sunk), x(sprite.right + padX), y(sprite.top - padY)],
-        uObject: [sprite.x, sprite.y, -sunk, 0], uHeight: dimensions.height, uHalf: [dimensions.width * .62 + .06, type === 'jackal' ? .46 : type === 'guardian' ? .48 : .30],
+        uFade: sprite.fade || 0, uObject: [sprite.x, sprite.y, sprite.type === 'lotus' ? -.06 : sprite.type === 'papyrus' ? -.10 : -sunk, 0], uHeight: dimensions.height, uHalf: [dimensions.width * .62 + .06, type === 'jackal' ? .46 : type === 'guardian' ? .48 : flora(type) ? dimensions.width * .62 : .30],
         uYaw: Number.isFinite(sprite.facing) ? sprite.facing : radial ? sprite.x * 1.7 : Math.atan2(player.y - sprite.y, player.x - sprite.x), uAccent: linear(sprite.enemy ? '#a8602c' : sprite.color),
         uS0: [sprite.orientation || 0, sprite.revealed ? sprite.targetOrientation || 0 : -1, sprite.done && !['archive', 'oil', 'flash'].includes(sprite.type) ? 1 : 0, sprite.active ? 1 : 0],
         uS1: [sprite.progress || 0, !sprite.done && sprite.attempts > 0 && sprite.orientation !== sprite.targetOrientation ? 1 : 0, sprite.open || (sprite.type === 'door' && (sprite.done || sprite.used)) || ['chase', 'investigate'].includes(sprite.state) ? 1 : 0, options.reduceMotion ? 0 : state.elapsed % 3600],
