@@ -29,8 +29,10 @@
   const propMetrics = type => Object.hasOwn(PROPS, type) ? PROPS[type] : PROPS.fallback;
   const enemyMetrics = type => Object.hasOwn(ENEMIES, type) ? ENEMIES[type] : ENEMIES.fallback;
 
-  function createCamera(width, height, fov) {
-    return { width, height, horizon: height / 2, focal: width / (2 * Math.tan(fov / 2)), ...WORLD };
+  function createCamera(width, height, fov, pitch = 0) {
+    // Le regard vertical décale l'horizon : murs et objets restent verticaux.
+    const focal = width / (2 * Math.tan(fov / 2));
+    return { width, height, horizon: height / 2 + Math.tan(pitch) * focal, focal, ...WORLD };
   }
 
   function projectSprite(camera, player, sprite, dimensions) {

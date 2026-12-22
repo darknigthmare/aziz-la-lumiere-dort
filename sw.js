@@ -3,8 +3,8 @@
 // BEGIN GENERATED RELEASE
 const RELEASE = {
   "version": "1.2.0",
-  "revision": "r6-89a7e3853e1b",
-  "fingerprint": "89a7e3853e1b359839c3c8dcb3418b88399718e1da792b51a8de69366ba051b9",
+  "revision": "r6-b3e2e762b20f",
+  "fingerprint": "b3e2e762b20ffbe222bfff18bff57819791e0e2e3f1bea759a2b5017be02eb6a",
   "files": [
     {
       "url": "/assets/aziz-giza-1926-keyart.webp",
@@ -32,11 +32,15 @@ const RELEASE = {
     },
     {
       "url": "/index.html",
-      "sha256": "79284811a8379e1914246d477b36c81214638bd0263dd9c96419ec8b773f3606"
+      "sha256": "2982f566b8b741356f96f359db4872f62ab3e244ea6ff511ca2d3ee177ecccc0"
     },
     {
       "url": "/manifest.webmanifest",
       "sha256": "53bcf9c6e821a8c6016aa6aa9142b15561b2f07abbc8d123b5f4ee21b42d170b"
+    },
+    {
+      "url": "/src/atmosphere.js",
+      "sha256": "815be934498230c3e103b5ffa18b16f418e0b2d2b215d403f0027bcecf0ee40d"
     },
     {
       "url": "/src/data.js",
@@ -44,7 +48,7 @@ const RELEASE = {
     },
     {
       "url": "/src/game.js",
-      "sha256": "cab148a3d676de31133fc9a4ae31035b5c715dba96e9d4a3d45739a5d14c16dd"
+      "sha256": "6d090362dc0db253f16492c55f0830a7014fc5536d162ac66b07536b96e43631"
     },
     {
       "url": "/src/mechanics.js",
@@ -52,7 +56,15 @@ const RELEASE = {
     },
     {
       "url": "/src/release.js",
-      "sha256": "09b42c444474f4ff5fbc5fb345507d231250db534d9ec60b2f127bede311e1d6"
+      "sha256": "0b1b82c7503b596b1d325385ad23d55d5bd6ac41cbe146b1eedc969e01548744"
+    },
+    {
+      "url": "/src/renderer.js",
+      "sha256": "3085aef759bc7cb046bc430dff253df80519f72036e242187facff376625094a"
+    },
+    {
+      "url": "/src/shaders.js",
+      "sha256": "93d89b16a811bd57cd38542cf2c60a7f7a02948d1cb445e22e51b69dd35dabb9"
     },
     {
       "url": "/src/styles.css",
@@ -60,7 +72,7 @@ const RELEASE = {
     },
     {
       "url": "/src/visuals.js",
-      "sha256": "ec623e8f3deec02523e26f956e514f0d3bb080fccdc64af4451ada8e6fa19688"
+      "sha256": "cf8ccf0c87c526bc075b7ab92e214a78d4946c25bc458a04775373bae2216f69"
     }
   ]
 };

@@ -5,8 +5,8 @@ import vm from 'node:vm';
 // Exécute les méthodes de jeu réelles avec des périphériques inertes. Ce harness
 // ne remplace pas une recette visuelle ou matérielle dans un navigateur.
 const root = new URL('../../', import.meta.url);
-const [data, mechanics, visuals, source] = await Promise.all(
-  ['src/data.js', 'src/mechanics.js', 'src/visuals.js', 'src/game.js'].map(path => readFile(new URL(path, root), 'utf8'))
+const [data, mechanics, visuals, atmosphere, source] = await Promise.all(
+  ['src/data.js', 'src/mechanics.js', 'src/visuals.js', 'src/atmosphere.js', 'src/game.js'].map(path => readFile(new URL(path, root), 'utf8'))
 );
 const start = source.indexOf("  'use strict';");
 const storageEnd = source.indexOf('  class AudioEngine {');
@@ -37,6 +37,7 @@ export function environment({ onRouteSearch = null } = {}) {
   vm.runInContext(data, context);
   vm.runInContext(mechanics, context);
   vm.runInContext(visuals, context);
+  vm.runInContext(atmosphere, context);
   if (onRouteSearch) {
     context.observeRouteSearch = onRouteSearch;
     vm.runInContext(`const realMechanics = AZIZ_MECHANICS;

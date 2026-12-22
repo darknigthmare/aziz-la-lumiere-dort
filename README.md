@@ -18,7 +18,8 @@ Production : [aziz-la-lumiere-dort.vercel.app](https://aziz-la-lumiere-dort.verc
 - 89 objets et mécanismes interactifs.
 - 6 familles de menaces avec vitesse, résistance et comportement propres.
 - 18 archives, 16 succès locaux, 4 fins et 3 difficultés.
-- Raycasting Canvas 2,5D adaptatif, cartes entièrement connectées, collisions, occlusion lumineuse et silhouettes propres aux menaces.
+- Moteur WebGL2 autonome : ciel et nuages volumétriques, météo évolutive, éclairage indirect dynamique, brume et faisceaux, matériaux diffusés en flux, objets et menaces en volume. Voir [RENDERING.md](docs/RENDERING.md).
+- Rendu Canvas 2,5D d’origine conservé en repli automatique, cartes entièrement connectées, collisions, occlusion lumineuse et silhouettes propres aux menaces.
 - Trois modes de projecteur — Balayage, Focalisé et Rempart — avec lien, stabilité, synchronisation et corruption d’Aziz.
 - Six IA distinctes : immobilité sous faisceau, drain de lampe, chasse au bruit, angles morts, faux appels et boss conditionnel.
 - Énigmes dédiées par chapitre : canalisation, alignement, séquences, reconnaissance de souvenirs et ordre rituel.
@@ -39,7 +40,7 @@ Production : [aziz-la-lumiere-dort.vercel.app](https://aziz-la-lumiere-dort.verc
 | Action | Clavier / souris | Manette | Tactile |
 |---|---|---|---|
 | Déplacement | ZQSD, WASD ; ↑ / ↓ pour avancer / reculer | Stick gauche | Joystick |
-| Regarder | Souris ou ← / → | Stick droit | Glisser sur la vue |
+| Regarder | Souris (y compris vers le haut) ou ← / → | Stick droit | Glisser sur la vue |
 | Courir | Maj gauche / droite | Clic stick gauche | COURIR (bascule ou maintien) |
 | Interagir | E, Entrée ou clic gauche | A / Croix | EXAMINER |
 | Signal / mode du projecteur | C ou clic droit | B / Rond | SIGNAL |

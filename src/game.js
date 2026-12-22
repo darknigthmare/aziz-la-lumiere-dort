@@ -4,6 +4,8 @@
   const Data = window.AZIZ_DATA;
   const Mechanics = window.AZIZ_MECHANICS;
   const Visuals = window.AZIZ_VISUALS;
+  const Atmosphere = window.AZIZ_ATMOSPHERE;
+  const Renderer = window.AZIZ_RENDERER?.Renderer;
   if (!Data || !Mechanics || !Visuals) throw new Error('Le moteur AZIZ est incomplet.');
 
   const $ = selector => document.querySelector(selector);
@@ -218,7 +220,7 @@
       const chapterIds = new Set(Data.CHAPTERS.map(item => item.id));
       const noteIds = new Set(Data.CHAPTERS.flatMap(chapter => chapter.objects.filter(object => object.type === 'inscription' || object.type === chapter.kind).map(object => object.id)));
       const recent = raw.notebookRecent;
-      const quality = ['auto', 'low', 'high'].includes(rawOptions.quality) ? rawOptions.quality : DEFAULT_OPTIONS.quality;
+      const quality = ['auto', 'low', 'high', 'ultra'].includes(rawOptions.quality) ? rawOptions.quality : DEFAULT_OPTIONS.quality;
       return {
         difficulty,
         unlocked: Math.trunc(bounded(raw.unlocked, 1, 6, 1)),
@@ -571,6 +573,42 @@
       source.start();
     }
 
+    // Deux boucles de bruit filtré : souffle du vent (grave) et pluie (aigu).
+    setWeather(weather, exposure) {
+      if (!this.ctx?.createBiquadFilter) return;
+      if (!this.weatherLayers) {
+        const size = this.ctx.sampleRate * 3, buffer = this.ctx.createBuffer(1, size, this.ctx.sampleRate), channel = buffer.getChannelData(0);
+        for (let index = 0; index < size; index++) channel[index] = Math.random() * 2 - 1;
+        const layer = (type, frequency) => {
+          const source = this.ctx.createBufferSource(), filter = this.ctx.createBiquadFilter(), gain = this.ctx.createGain();
+          source.buffer = buffer; source.loop = true;
+          filter.type = type; filter.frequency.value = frequency; gain.gain.value = 0;
+          source.connect(filter).connect(gain).connect(this.buses.ambience);
+          source.start();
+          return { filter, gain };
+        };
+        this.weatherLayers = { wind: layer('bandpass', 260), rain: layer('highpass', 1900) };
+      }
+      const now = this.ctx.currentTime, { wind, rain } = this.weatherLayers;
+      const gust = .7 + .3 * Math.sin(now * .53) * Math.sin(now * .31 + 1);
+      wind.gain.gain.setTargetAtTime(weather.wind * exposure * gust * .20, now, .4);
+      wind.filter.frequency.setTargetAtTime(170 + weather.wind * gust * 330, now, .5);
+      rain.gain.gain.setTargetAtTime(weather.rain * exposure * .13, now, .4);
+    }
+
+    thunder(strength) {
+      if (!this.ctx?.createBiquadFilter) return;
+      const duration = 3.4, size = Math.ceil(this.ctx.sampleRate * duration), buffer = this.ctx.createBuffer(1, size, this.ctx.sampleRate), channel = buffer.getChannelData(0);
+      for (let index = 0; index < size; index++) {
+        const time = index / this.ctx.sampleRate;
+        channel[index] = (Math.random() * 2 - 1) * Math.min(1, time * 14) * Math.exp(-time * 1.35) * (.65 + .35 * Math.sin(time * 11 + Math.sin(time * 5) * 2));
+      }
+      const source = this.ctx.createBufferSource(), filter = this.ctx.createBiquadFilter(), gain = this.ctx.createGain();
+      source.buffer = buffer; filter.type = 'lowpass'; filter.frequency.value = 150 + strength * 260; gain.gain.value = clamp(strength, .1, 1) * .9;
+      source.connect(filter).connect(gain).connect(this.buses.ambience);
+      source.start();
+    }
+
     step(running) {
       this.tone(running ? 88 : 72, .055, 'triangle', running ? .045 : .026, Math.random() * .3 - .15);
       this.noise(.035, running ? .028 : .014);
@@ -654,6 +692,7 @@
       this.pressed = new Set();
       this.gamepadHeld = new Map();
       this.turn = 0;
+      this.look = 0;
       this.touchX = 0;
       this.touchY = 0;
       this.touchSprintActive = false;
@@ -675,8 +714,9 @@
         if (this.getGame()?.mode === 'playing') this.getGame().togglePause();
       });
       addEventListener('mousemove', event => {
-        if (document.pointerLockElement === this.canvas && event.movementX) {
-          this.turn += event.movementX * .0025;
+        if (document.pointerLockElement === this.canvas && (event.movementX || event.movementY)) {
+          this.turn += (event.movementX || 0) * .0025;
+          this.look -= (event.movementY || 0) * .0025;
           this.setDevice('mouse');
         }
       });
@@ -762,19 +802,23 @@
       addEventListener('pointercancel', releaseSprint);
       let lookId = null;
       let lastX = 0;
+      let lastY = 0;
       this.canvas.addEventListener('touchstart', event => {
         if (lookId !== null || this.getGame()?.mode !== 'playing') return;
         const touch = [...event.changedTouches][0];
         if (touch) {
           lookId = touch.identifier;
           lastX = touch.clientX;
+          lastY = touch.clientY || 0;
         }
       }, { passive: true });
       this.canvas.addEventListener('touchmove', event => {
         const touch = [...event.changedTouches].find(item => item.identifier === lookId);
         if (touch) {
           this.turn += (touch.clientX - lastX) * .009;
+          this.look -= ((touch.clientY || 0) - lastY) * .006;
           lastX = touch.clientX;
+          lastY = touch.clientY || 0;
           this.setDevice('touch');
         }
       }, { passive: true });
@@ -815,6 +859,7 @@
       this.keys.clear();
       this.pressed.clear();
       this.turn = 0;
+      this.look = 0;
       this.touchX = 0;
       this.touchY = 0;
       this.touchSprintActive = false;
@@ -839,7 +884,7 @@
       this.observeGamepad(gamepad);
       if (!gamepad) {
         this.gamepadHeld.clear();
-        return { moveX: 0, moveY: 0, turn: 0, run: false };
+        return { moveX: 0, moveY: 0, turn: 0, look: 0, run: false };
       }
       const mapping = new Map([[0, 'Pad:interact'], [1, 'Pad:signal'], [2, 'Pad:call'], [3, 'Pad:flash'], [4, 'Pad:lamp'], [8, 'Pad:journal'], [9, 'Pad:pause']]);
       for (const [index, code] of mapping) {
@@ -851,6 +896,7 @@
         moveX: Math.abs(gamepad.axes[0] || 0) > .18 ? gamepad.axes[0] : 0,
         moveY: Math.abs(gamepad.axes[1] || 0) > .18 ? gamepad.axes[1] : 0,
         turn: Math.abs(gamepad.axes[2] || 0) > .18 ? gamepad.axes[2] : 0,
+        look: Math.abs(gamepad.axes[3] || 0) > .18 ? -gamepad.axes[3] : 0,
         run: gamepad.buttons[10]?.pressed === true
       };
     }
@@ -858,6 +904,7 @@
     endFrame() {
       this.pressed.clear();
       this.turn = 0;
+      this.look = 0;
     }
   }
 
@@ -888,8 +935,23 @@
       this.challenge = null;
       this.noiseEvent = null;
       this.depth = new Float32Array(0);
+      this.createRenderer();
       this.loop = this.loop.bind(this);
       requestAnimationFrame(this.loop);
+    }
+
+    // « Économie » garde le rendu Canvas ; les autres niveaux utilisent WebGL2 s'il existe.
+    createRenderer() {
+      const quality = this.profile.options.quality;
+      if (this.rendererQuality === quality && !this.gpu?.failed) return;
+      this.rendererQuality = quality;
+      const settings = { quality, automatic: quality === 'auto', mobile: innerWidth < 760 || this.input.touchEnabled };
+      if (quality === 'low' || !Renderer) { this.gpu?.dispose(); this.gpu = null; }
+      else if (this.gpu && !this.gpu.failed) this.gpu.configure(settings);
+      else {
+        try { this.gpu = Renderer.create(settings); }
+        catch (error) { console.warn('AZIZ : WebGL2 indisponible, rendu Canvas utilisé.', error); this.gpu = null; }
+      }
     }
 
     start(index = 0, save = null) {
@@ -932,6 +994,9 @@
       this.objectiveCount = this.level.objects.filter(object => object.type === this.level.kind && object.done).length;
       this.objectiveComplete = this.objectiveCount >= this.level.target;
       this.elapsed = state?.elapsed || 0;
+      this.pitch = 0;
+      this.roof = Atmosphere?.createRoof(this.level) || null;
+      this.lastThunder = -1;
       this.campaignElapsed = state?.campaignElapsed || 0;
       this.director = { pressure: .08 + index * .025, grace: 10, surge: 0, nextEvent: this.elapsed + 18 };
       this.ritual = null;
@@ -950,6 +1015,7 @@
       this.profile.visited = [...new Set([...this.profile.visited, this.level.id])];
       this.unlock('cartographe', this.profile.visited.length === 6);
       this.storage.saveProfile(this.profile);
+      if (this.gpu?.failed) this.createRenderer();
       this.resize(true);
       this.updateHud();
       this.checkpoint = this.snapshot();
@@ -1075,7 +1141,7 @@
 
     resize(force = false) {
       const quality = this.profile.options.quality;
-      const scale = quality === 'low' ? .64 : quality === 'high' ? Math.min(1.25, devicePixelRatio || 1) :
+      const scale = quality === 'low' ? .64 : quality === 'high' ? Math.min(1.25, devicePixelRatio || 1) : quality === 'ultra' ? Math.min(2, devicePixelRatio || 1) :
         (innerWidth < 760 || this.input.touchEnabled ? .72 : Math.min(1, devicePixelRatio || 1));
       const width = Math.max(160, Math.floor(innerWidth * scale));
       const height = Math.max(120, Math.floor(innerHeight * scale));
@@ -1157,6 +1223,10 @@
         strafe /= magnitude;
       }
       this.player.a += this.input.turn * this.profile.options.sensitivity + (gamepad.turn + keyboardTurn) * dt * 2.2 * this.profile.options.sensitivity;
+      const look = finite(this.input.look, 0) + finite(gamepad.look, 0) * dt * 1.6;
+      this.pitch = clamp(finite(this.pitch, 0) + look * this.profile.options.sensitivity, -.6, .75);
+      // Sans souris, le regard revient à l'horizon pendant la marche.
+      if (!look && magnitude > .08 && this.input.lastDevice !== 'mouse') this.pitch *= Math.exp(-dt * 1.4);
       const speed = 2.08 * (running ? 1.58 : 1) * dt;
       if (magnitude > .08) {
         this.movePlayer(
@@ -1205,6 +1275,7 @@
       if (this.mode !== 'playing') return;
       this.updateHud();
       this.audio.update(this.elapsed, this.director.pressure, this.aziz.wake, this.aziz.corruption);
+      this.updateWeatherAudio();
       this.saveClock += dt;
       if (this.saveClock >= 18) {
         this.save(true);
@@ -1217,6 +1288,20 @@
       if (this.voiceFallbackTimer > 0) {
         this.voiceFallbackTimer -= dt;
         if (this.voiceFallbackTimer <= 0) $('#voice-fallback').classList.remove('visible');
+      }
+    }
+
+    // Vent, pluie et tonnerre s'entendent surtout près des brèches. Ambiance seule : aucune menace ne les entend.
+    updateWeatherAudio() {
+      if (!this.roof || !this.audio.setWeather) return;
+      const sealed = this.level.finale && !this.objectiveComplete;
+      const distance = Math.min(...this.roof.holes.map(hole => Math.hypot(hole.x - this.player.x, hole.y - this.player.y)));
+      const exposure = sealed ? .06 : clamp(1.15 - distance / 5, .16, 1);
+      this.audio.setWeather(Atmosphere.weatherAt(this.chapterIndex, this.elapsed), exposure);
+      const strike = Atmosphere.lightningAt(this.chapterIndex, this.elapsed);
+      if (strike.id !== this.lastThunder && this.elapsed >= strike.thunder && this.elapsed < strike.thunder + 1) {
+        this.lastThunder = strike.id;
+        this.audio.thunder(exposure / (.6 + strike.distance));
       }
     }
 
@@ -2021,6 +2106,7 @@
 
     loop(now) {
       const dt = Math.min(.05, Math.max(0, (now - this.last) / 1000));
+      if (this.gpuActive && this.mode === 'playing') this.gpu?.governor.sample(now - this.last);
       this.last = now;
       this.resize();
       this.update(dt);
@@ -2126,30 +2212,72 @@
       context.restore();
     }
 
-    render() {
-      const context = this.ctx;
-      const width = this.canvas.width;
-      const height = this.canvas.height;
-      const options = this.profile.options;
-      const fov = options.fov * Math.PI / 180;
-      const camera = Visuals.createCamera(width, height, fov);
-      const projector = projectorState(this.aziz);
+    // Objets et menaces projetés, du plus lointain au plus proche, pour les deux rendus.
+    visibleSprites(camera) {
+      const objects = this.level.objects.filter(object => !object.done || !['archive', 'oil', 'flash'].includes(object.type)).map(object => ({
+        ...object,
+        active: object.id === this.ritual?.id || object.id === this.challenge?.objectId,
+        color: object.done ? '#91b9a1' : object.type === 'archive' ? '#91c4cf' :
+          object.type === this.level.kind ? (canOperateObjective(this.level.kind, this.aziz).ok ? '#f4ce73' : '#86633d') : '#aa7d43',
+        enemy: false
+      }));
+      const exitOpen = this.objectiveComplete && !(this.level.finale && this.level.enemies.some(enemy => enemy.type === 'pharaoh' && enemy.alive));
+      objects.push({ ...this.level.exit, id: 'exit', type: 'exit', label: 'Passage',
+        open: exitOpen, color: exitOpen ? '#fff0b0' : '#a78b58', enemy: false });
+      return [
+        ...objects,
+        ...this.level.enemies.filter(enemy => enemy.alive).map(enemy => ({ ...enemy, enemy: true }))
+      ].map(sprite => {
+        const dimensions = sprite.enemy ? Visuals.enemyMetrics(sprite.type) : Visuals.propMetrics(sprite.type);
+        const projection = Visuals.projectSprite(camera, this.player, sprite, dimensions);
+        return projection ? { ...sprite, ...projection, dimensions } : null;
+      }).filter(Boolean)
+        .sort((left, right) => right.cameraDepth - left.cameraDepth);
+    }
+
+    renderGpu(camera, projector, options, shake) {
+      if (this.gpu?.governor.state.exhausted) {
+        // Appareil trop lent même au palier minimal : retour définitif au rendu Canvas.
+        this.gpu.dispose();
+        this.gpu = null;
+      }
+      if (!this.gpu) return false;
+      const sprites = this.visibleSprites(camera);
+      for (const sprite of sprites) {
+        // Occlusion : trois lignes de vue suffisent à écarter les objets entièrement masqués.
+        const side = sprite.dimensions.width * .6 / Math.max(.1, sprite.distance);
+        const dx = sprite.x - this.player.x, dy = sprite.y - this.player.y;
+        sprite.hidden = ![0, -side, side].some(offset => this.hasLineOfSight(this.player.x, this.player.y, sprite.x - dy * offset, sprite.y + dx * offset));
+        sprite.glow = sprite.enemy ? 0 : sprite.type === 'exit' ? (sprite.open ? 1.3 : .12) : sprite.done ? .22 :
+          sprite.type === this.level.kind ? (sprite.active ? 1.4 : .5) : .12;
+      }
+      const image = this.gpu.render({
+        level: this.level, camera, sprites, options, projector,
+        player: { ...this.player, a: this.player.a + shake / camera.focal },
+        elapsed: this.elapsed, flashTime: this.flashTime, objectiveComplete: this.objectiveComplete,
+        signalActive: this.signalCooldown > 0, veil: this.challenge?.type === 'veil',
+        weather: Atmosphere.weatherAt(this.chapterIndex, this.elapsed), lightning: Atmosphere.lightningAt(this.chapterIndex, this.elapsed),
+        celestial: Atmosphere.celestial(this.chapterIndex)
+      });
+      if (!image) return false;
+      this.ctx.drawImage(image, 0, 0);
+      return true;
+    }
+
+    drawCanvasWorld(context, camera, projector, options) {
+      const { width, height, horizon } = camera;
       const portableOn = this.player.lampOn && this.player.battery > 0;
-      const shake = options.reduceMotion ? 0 : (100 - this.player.calm) / 100 * Math.sin(this.elapsed * 19) * 1.8;
-      context.save();
-      context.filter = Visuals.sceneFilter(options);
-      context.translate(shake, 0);
       context.fillStyle = '#050405';
-      context.fillRect(-3, 0, width + 6, height / 2);
-      const floor = context.createLinearGradient(0, height / 2, 0, height);
+      context.fillRect(-3, 0, width + 6, horizon);
+      const floor = context.createLinearGradient(0, horizon, 0, horizon + height / 2);
       floor.addColorStop(0, '#24170f');
       floor.addColorStop(.32, '#100b08');
       floor.addColorStop(1, '#020202');
       context.fillStyle = floor;
-      context.fillRect(-3, height / 2, width + 6, height / 2);
+      context.fillRect(-3, horizon, width + 6, height - horizon);
       context.strokeStyle = 'rgba(170,120,65,.06)';
       for (let row = 1; row < 9; row++) {
-        const y = height / 2 + (height / 2) * (row / 9) ** 1.7;
+        const y = horizon + (height / 2) * (row / 9) ** 1.7;
         context.beginPath();
         context.moveTo(0, y);
         context.lineTo(width, y);
@@ -2187,26 +2315,7 @@
         }
       }
 
-      const objects = this.level.objects.filter(object => !object.done || !['archive', 'oil', 'flash'].includes(object.type)).map(object => ({
-        ...object,
-        active: object.id === this.ritual?.id || object.id === this.challenge?.objectId,
-        color: object.done ? '#91b9a1' : object.type === 'archive' ? '#91c4cf' :
-          object.type === this.level.kind ? (canOperateObjective(this.level.kind, this.aziz).ok ? '#f4ce73' : '#86633d') : '#aa7d43',
-        enemy: false
-      }));
-      const exitOpen = this.objectiveComplete && !(this.level.finale && this.level.enemies.some(enemy => enemy.type === 'pharaoh' && enemy.alive));
-      objects.push({ ...this.level.exit, id: 'exit', type: 'exit', label: 'Passage',
-        open: exitOpen, color: exitOpen ? '#fff0b0' : '#a78b58', enemy: false });
-      const sprites = [
-        ...objects,
-        ...this.level.enemies.filter(enemy => enemy.alive).map(enemy => ({ ...enemy, enemy: true }))
-      ].map(sprite => {
-        const dimensions = sprite.enemy ? Visuals.enemyMetrics(sprite.type) : Visuals.propMetrics(sprite.type);
-        const projection = Visuals.projectSprite(camera, this.player, sprite, dimensions);
-        return projection ? { ...sprite, ...projection } : null;
-      }).filter(Boolean)
-        .sort((left, right) => right.cameraDepth - left.cameraDepth);
-
+      const sprites = this.visibleSprites(camera);
       for (const sprite of sprites) {
         const padding = Math.max(8, sprite.scale * .02);
         const firstRay = Math.max(0, Math.floor((sprite.left - padding) / width * rays));
@@ -2239,12 +2348,29 @@
       fog.addColorStop(1, `rgba(0,0,0,${portableOn ? .72 : .91})`);
       context.fillStyle = fog;
       context.fillRect(-3, 0, width + 6, height);
+    }
+
+    render() {
+      const context = this.ctx;
+      const width = this.canvas.width;
+      const height = this.canvas.height;
+      const options = this.profile.options;
+      const camera = Visuals.createCamera(width, height, options.fov * Math.PI / 180, this.pitch);
+      const projector = projectorState(this.aziz);
+      const shake = options.reduceMotion ? 0 : (100 - this.player.calm) / 100 * Math.sin(this.elapsed * 19) * 1.8;
+      const gpu = this.gpuActive = this.renderGpu(camera, projector, options, shake);
+      context.save();
+      if (!gpu) {
+        context.filter = Visuals.sceneFilter(options);
+        context.translate(shake, 0);
+        this.drawCanvasWorld(context, camera, projector, options);
+      }
       if (!options.reduceFlashes && projector.link < 24 && Math.floor(this.elapsed * 12) % 7 === 0) {
         context.fillStyle = `rgba(0,0,0,${(24 - projector.link) / 42})`;
         context.fillRect(-3, 0, width + 6, height);
       }
       if (!options.reduceFlashes && this.flashTime > 0) {
-        context.fillStyle = `rgba(255,239,197,${clamp(this.flashTime * 3.8, 0, 1)})`;
+        context.fillStyle = `rgba(255,239,197,${clamp(this.flashTime * 3.8, 0, 1) * (gpu ? .45 : 1)})`;
         context.fillRect(-3, 0, width + 6, height);
       }
       if (this.player.health < 38) {
@@ -2256,6 +2382,7 @@
         context.fillRect(-3, 0, width + 6, height);
       }
       context.restore();
+      if (gpu) return;
       // Le matériel tenu suit le viewport et reste indépendant du FOV et du tremblement.
       context.save();
       context.filter = Visuals.sceneFilter(options);
@@ -2347,6 +2474,7 @@
     document.documentElement.style.setProperty('--touch-scale', profile.options.touchScale);
     refreshActionHints();
     if (game) {
+      game.createRenderer();
       game.resize();
       if (game.level && game.mode === 'paused') game.render();
     }
@@ -2620,7 +2748,8 @@
           <div class="calibration-preview" role="img" aria-label="Mire de luminosité : trois soleils de plus en plus clairs"><span>☼</span><span>☼</span><span>☼</span></div>
           <p class="option-help">Réglez votre écran et la luminosité pour distinguer à peine le soleil central. Celui de droite doit rester visible. En pause, le temple reflète votre réglage ; la portée des lampes reste identique.</p>
           <label class="option-row"><span>Champ de vision<output id="value-fov" for="opt-fov"></output></span><input id="opt-fov" type="range" min="55" max="85" value="${profile.options.fov}"></label>
-          <label class="option-row">Qualité du rendu<select id="opt-quality"><option value="auto">Automatique</option><option value="low">Économie mobile</option><option value="high">Haute</option></select></label>
+          <label class="option-row">Qualité du rendu<select id="opt-quality"><option value="auto">Automatique</option><option value="low">Économie · rendu Canvas</option><option value="high">Haute</option><option value="ultra">Cinématique</option></select></label>
+          <p class="option-help">Automatique adapte la résolution interne et le niveau de détail à votre appareil. Haute et Cinématique restent fixes et demandent une carte graphique récente.</p>
         </section>
         <section id="options-audio" role="tabpanel" aria-labelledby="tab-audio" data-options-section="audio">
           <label class="option-row"><span>Volume<output id="value-volume" for="opt-volume"></output></span><input id="opt-volume" type="range" min="0" max="1" step=".05" value="${profile.options.volume}"></label>

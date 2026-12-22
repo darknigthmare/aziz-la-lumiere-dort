@@ -1,4 +1,66 @@
-# Rendu Canvas — accessoires et ancrages
+# Rendu WebGL2 et repli Canvas
+
+Le jeu possède deux rendus. Le moteur WebGL2 dessine le temple par défaut ; le
+rendu Canvas2D d'origine, décrit plus bas, prend le relais si WebGL2 manque, si un
+programme échoue, si le contexte est perdu ou si l'appareil est trop lent. Il sert
+aussi pendant la compilation initiale et pour la qualité « Économie ». Aucune
+bibliothèque, aucun fichier graphique supplémentaire ni téléchargement n'est requis.
+
+| Fichier | Rôle |
+| --- | --- |
+| `src/atmosphere.js` | Météo, éclairs, astres, brèches du plafond, paliers et régulateur. Fonctions pures. |
+| `src/shaders.js` | Programmes GLSL. |
+| `src/renderer.js` | Ressources, diffusion en flux et enchaînement des passes. |
+
+## Techniques
+
+Les noms commerciaux de moteurs désignent ici une inspiration, pas une intégration :
+AZIZ n'embarque ni Lumen, ni Nanite, ni Unreal Engine.
+
+- **Ciel et nuages.** Un panorama 3D (Perlin-Worley, auto-ombrage vers la lune,
+  double diffusion) est recalculé par bandes puis fondu. Le même panorama éclaire
+  le temple par les brèches. Couverture, densité, vent et sable viennent de la météo.
+- **Météo.** Chaque chapitre a un cycle : nuit claire, voile, vent de sable, brume,
+  averse, orage. L'état dépend seulement du chapitre et du temps simulé ; il n'est pas
+  ajouté aux sauvegardes. Le sol reste mouillé après la pluie. Le tonnerre suit
+  l'éclair selon la distance. Aucun effet ne modifie les menaces ni les règles.
+- **Éclairage indirect.** Un cache d'irradiance de 4 × 4 sondes par case lance des
+  rayons à chaque image et réinjecte ses propres résultats : rebonds multiples de la
+  lampe, du projecteur, du magnésium, de la lune et du ciel.
+- **Volumes.** Brume, poussière, faisceaux et rayons de lune sont intégrés le long de
+  la vue ; pluie et sable restent sous les brèches.
+- **Diffusion des textures.** Une version 128² s'affiche aussitôt, puis les tuiles
+  fines de 256² arrivent une par image. La zone suivante est préparée ensuite et les
+  zones quittées sont libérées. Les matériaux sont synthétisés sur l'appareil.
+- **LOD.** Mipmaps anisotropes, parallaxe limitée aux surfaces proches, nombre de pas
+  des objets selon leur taille à l'écran, objets masqués ou minuscules ignorés.
+- **Résolution.** Le monde est calculé à une résolution interne puis reconstruit par
+  accumulation temporelle. En Automatique, le régulateur ajuste résolution et palier.
+- **Objets et menaces.** Volumes signés éclairés comme le décor. Ils font face au
+  joueur, sauf pylône, cloche, écho et bidon, afin que cadrans et repères restent lisibles.
+
+## Récit et brèches
+
+Le plafond effondré laisse voir la nuit du 18 novembre 1926. Le Trône reste scellé,
+conformément au décret, jusqu'à l'alignement des quatre miroirs : l'aube entre alors.
+
+## Accessibilité
+
+« Réduire les flashs » supprime éclairs, magnésium plein écran et vacillements.
+« Réduction des mouvements » retire pluie, sable, poussière et animations d'objets.
+« Contraste renforcé » relève la lumière minimale et les contours. Le regard vertical
+est facultatif : aucune interaction n'en dépend.
+
+## Vérification et limites
+
+`tests/atmosphere.test.mjs` couvre météo, brèches, régulateur, bascule et sauvegarde.
+Les shaders ont été compilés et les images contrôlées dans Chromium avec un GPU
+logiciel (SwiftShader). La fluidité sur cartes graphiques et téléphones réels, ainsi
+que Safari et Firefox, **n'ont pas été mesurés**.
+
+---
+
+# Repli Canvas — accessoires et ancrages
 
 Ce lot conserve le moteur Canvas2D, les cartes, les identifiants de contenu, la
 version 1.2.0 et les données de sauvegarde. `src/visuals.js` est chargé avant

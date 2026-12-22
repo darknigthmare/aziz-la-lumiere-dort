@@ -8,7 +8,7 @@ const root=new URL('../',import.meta.url);
 const read=p=>readFile(new URL(p,root),'utf8');
 
 test('JavaScript valide',()=>{
-  for(const file of ['src/data.js','src/mechanics.js','src/visuals.js','src/game.js','src/release.js','sw.js','server.mjs','scripts-build.mjs','scripts-release.mjs']){
+  for(const file of ['src/data.js','src/mechanics.js','src/visuals.js','src/atmosphere.js','src/shaders.js','src/renderer.js','src/game.js','src/release.js','sw.js','server.mjs','scripts-build.mjs','scripts-release.mjs']){
     const r=spawnSync(process.execPath,['--check',fileURLToPath(new URL(file,root))],{encoding:'utf8'});
     assert.equal(r.status,0,`${file}: ${r.stderr}`);
   }
@@ -42,7 +42,8 @@ test('provenance honnête et aucun secret publié',async()=>{
 test('fichiers de production présents',async()=>{
   for(const file of ['index.html','src/styles.css','src/data.js','src/mechanics.js','src/visuals.js','src/game.js','sw.js','manifest.webmanifest','assets/icon.svg','assets/icon-180.png','assets/icon-192.png','assets/icon-512.png','assets/aziz-giza-1926-keyart.webp','assets/aziz-giza-1926-social.jpg','docs/KEY_ART_PROMPT.md','vercel.json'])await access(new URL(file,root));
   const html = await read('index.html');
-  assert.ok(html.indexOf('src/visuals.js') < html.indexOf('src/game.js'), 'Le rendu doit être chargé avant le moteur.');
+  const order = ['visuals', 'atmosphere', 'shaders', 'renderer', 'game'].map(name => html.indexOf(`src/${name}.js`));
+  assert.ok(order.every((position, index) => position > (order[index - 1] ?? 0)), 'Le rendu doit être chargé avant le moteur.');
 });
 
 test('chaque succès déclaré possède un déclencheur runtime',async()=>{
