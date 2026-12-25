@@ -1,19 +1,9 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
+import { loadEngine } from './engine.mjs';
 
 // Exécute les méthodes de jeu réelles avec des périphériques inertes. Ce harness
 // ne remplace pas une recette visuelle ou matérielle dans un navigateur.
-const root = new URL('../../', import.meta.url);
-const [data, mechanics, visuals, source] = await Promise.all(
-  ['src/data.js', 'src/mechanics.js', 'src/visuals.js', 'src/game.js'].map(path => readFile(new URL(path, root), 'utf8'))
-);
-const start = source.indexOf("  'use strict';");
-const storageEnd = source.indexOf('  class AudioEngine {');
-const inputStart = source.indexOf('  class Input {');
-const gameEnd = source.indexOf('  const storage = new Storage();', inputStart);
-assert.ok(start >= 0 && storageEnd > start && inputStart > storageEnd && gameEnd > inputStart);
-
 export function environment({ onRouteSearch = null } = {}) {
   const values = new Map(), nodes = new Map(), timers = [];
   const node = selector => {
@@ -27,17 +17,13 @@ export function environment({ onRouteSearch = null } = {}) {
   };
   const context = vm.createContext({ structuredClone, queueMicrotask,
     setTimeout(callback) { timers.push(callback); return timers.length; },
-    document: { querySelector: node, querySelectorAll: () => [], exitPointerLock() {}, documentElement: { dataset: {} } },
+    document: { querySelector: node, querySelectorAll: () => [], exitPointerLock() {}, documentElement: { dataset: {} }, body: node('body') },
     navigator: { getGamepads: () => [] },
     localStorage: { getItem: key => values.get(key) ?? null,
-      setItem: (key, value) => values.set(key, value), removeItem: key => values.delete(key) },
-    updateContinueButton() {}, syncModalState() {}
+      setItem: (key, value) => values.set(key, value), removeItem: key => values.delete(key) }
   });
-  vm.runInContext('globalThis.window = globalThis;', context);
-  vm.runInContext(data, context);
-  vm.runInContext(mechanics, context);
-  vm.runInContext(visuals, context);
-  if (onRouteSearch) {
+  const engine = loadEngine(context, () => {
+    if (!onRouteSearch) return;
     context.observeRouteSearch = onRouteSearch;
     vm.runInContext(`const realMechanics = AZIZ_MECHANICS;
       globalThis.AZIZ_MECHANICS = Object.freeze({ ...realMechanics, findGridRoute(...args) {
@@ -45,11 +31,8 @@ export function environment({ onRouteSearch = null } = {}) {
         observeRouteSearch(result.visited);
         return result;
       } });`, context);
-  }
-  vm.runInContext(`${source.slice(start, storageEnd)}
-${source.slice(inputStart, gameEnd)}
-globalThis.TEST = { Storage, Game, Data, Mechanics };`, context);
-  return { ...context.TEST, node, timers, values };
+  });
+  return { ...engine, node, timers, values };
 }
 
 export function createGame(env, chapterIndex = 0, difficulty = 'expedition') {

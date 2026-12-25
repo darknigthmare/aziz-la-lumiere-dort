@@ -18,11 +18,16 @@ Production : [aziz-la-lumiere-dort.vercel.app](https://aziz-la-lumiere-dort.verc
 - 89 objets et mécanismes interactifs.
 - 6 familles de menaces avec vitesse, résistance et comportement propres.
 - 18 archives, 16 succès locaux, 4 fins et 3 difficultés.
-- Raycasting Canvas 2,5D adaptatif, cartes entièrement connectées, collisions, occlusion lumineuse et silhouettes propres aux menaces.
+- Moteur WebGL2 autonome : ciel et nuages volumétriques, météo évolutive, éclairage indirect dynamique, brume et faisceaux, matériaux diffusés en flux, eau simulée, objets et menaces en volume. Voir [RENDERING.md](docs/RENDERING.md).
+- Rendu Canvas 2,5D d’origine conservé en repli automatique, cartes entièrement connectées, collisions, occlusion lumineuse et silhouettes propres aux menaces.
+- Six plans dessinés à la main : salles à colonnes, bassins, boucles d’évitement et indices placés avant les énigmes.
+- Aziz visible à la surface : il pique du nez, le faisceau vacille, puis le noir complet met le temple en marche. L’appeler rallume la lumière en sursaut.
+- Le rayon d’Aziz traverse réellement chaque temple : de la voûte à un relais de cuivre, d’un mécanisme au suivant, puis jusqu’à la porte. Il désigne le prochain mécanisme, brûle les menaces qui le croisent et s’éteint quand Aziz dort.
+- Six temples découpés en zones par des herses d’ombre que seul le rayon ouvre ; règles des menaces présentées à la première rencontre, relevé du temple dans le journal, conditions de fin affichées au bilan. Réseaux complets : [docs/RESEAUX_LUMINEUX.md](docs/RESEAUX_LUMINEUX.md) (solutions).
 - Trois modes de projecteur — Balayage, Focalisé et Rempart — avec lien, stabilité, synchronisation et corruption d’Aziz.
 - Six IA distinctes : immobilité sous faisceau, drain de lampe, chasse au bruit, angles morts, faux appels et boss conditionnel.
 - Énigmes dédiées par chapitre : canalisation, alignement, séquences, reconnaissance de souvenirs et ordre rituel.
-- Directeur de tension avec pics, respiration, bruits spatialisés et audio procédural dynamique.
+- Directeur de tension avec pics, respiration, bruits spatialisés et audio procédural dynamique : résonance de pierre, manivelle qui ralentit, berceuse quand Aziz dort.
 - Sauvegarde automatique, points de contrôle, sélection des chapitres et import/export JSON validé.
 - Menu Campagne, difficulté expliquée avant le départ, résumé de reprise et options accessibles depuis la pause.
 - Collection par catégorie et chapitre, filtres découvert/manquant, conditions des succès publics et relecture des fins découvertes.
@@ -39,7 +44,7 @@ Production : [aziz-la-lumiere-dort.vercel.app](https://aziz-la-lumiere-dort.verc
 | Action | Clavier / souris | Manette | Tactile |
 |---|---|---|---|
 | Déplacement | ZQSD, WASD ; ↑ / ↓ pour avancer / reculer | Stick gauche | Joystick |
-| Regarder | Souris ou ← / → | Stick droit | Glisser sur la vue |
+| Regarder | Souris (y compris vers le haut) ou ← / → | Stick droit | Glisser sur la vue |
 | Courir | Maj gauche / droite | Clic stick gauche | COURIR (bascule ou maintien) |
 | Interagir | E, Entrée ou clic gauche | A / Croix | EXAMINER |
 | Signal / mode du projecteur | C ou clic droit | B / Rond | SIGNAL |

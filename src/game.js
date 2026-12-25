@@ -1,865 +1,26 @@
+// Le jeu : chapitres, règles, menaces, rayon, affichage et repli Canvas.
 (() => {
   'use strict';
 
+  const Texts = window.AZIZ_TEXTS;
   const Data = window.AZIZ_DATA;
   const Mechanics = window.AZIZ_MECHANICS;
   const Visuals = window.AZIZ_VISUALS;
-  if (!Data || !Mechanics || !Visuals) throw new Error('Le moteur AZIZ est incomplet.');
-
-  const $ = selector => document.querySelector(selector);
-  const $$ = selector => [...document.querySelectorAll(selector)];
-  const clone = value => structuredClone(value);
+  const Atmosphere = window.AZIZ_ATMOSPHERE;
+  const Renderer = window.AZIZ_RENDERER?.Renderer;
   const { clamp, angleDelta, projectorState, nextProjectorMode, canOperateObjective, tensionTarget, endingKey, formatDuration } = Mechanics;
-  const STORAGE_KEY = 'aziz-v1.2.0-save';
-  const PROFILE_KEY = 'aziz-v1.2.0-profile';
-  const ORIENTATIONS = ['nord', 'est', 'sud', 'ouest'];
-  const ACTIONS = Object.freeze({
-    forward: { title: 'Avancer', keys: ['KeyW', 'KeyZ', 'ArrowUp'] },
-    backward: { title: 'Reculer', keys: ['KeyS', 'ArrowDown'] },
-    strafeLeft: { title: 'Pas à gauche', keys: ['KeyA', 'KeyQ'] },
-    strafeRight: { title: 'Pas à droite', keys: ['KeyD'] },
-    turnLeft: { title: 'Tourner à gauche', keys: ['ArrowLeft'] },
-    turnRight: { title: 'Tourner à droite', keys: ['ArrowRight'] },
-    run: { title: 'Courir', keys: ['ShiftLeft', 'ShiftRight'], touch: 'COURIR', pad: 'Clic stick gauche' },
-    interact: { title: 'Examiner / actionner', keys: ['KeyE', 'Enter'], codes: ['Mouse0', 'Pad:interact', 'Touch:interact'], touch: 'EXAMINER', pad: 'A / Croix', mouse: 'clic gauche' },
-    call: { title: 'Appeler Aziz', keys: ['KeyF'], codes: ['Pad:call', 'Touch:call'], touch: 'AZIZ', pad: 'X / Carré' },
-    signal: { title: 'Changer le projecteur', keys: ['KeyC'], codes: ['Mouse2', 'Pad:signal', 'Touch:signal'], touch: 'SIGNAL', pad: 'B / Rond', mouse: 'clic droit' },
-    flash: { title: 'Flash au magnésium', keys: ['Space'], codes: ['Pad:flash', 'Touch:flash'], touch: 'FLASH', pad: 'Y / Triangle' },
-    lamp: { title: 'Allumer / éteindre la lampe', keys: ['KeyL'], codes: ['Pad:lamp', 'Touch:lamp'], touch: 'LAMPE', pad: 'LB / L1' },
-    journal: { title: 'Ouvrir le carnet', keys: ['Tab', 'KeyJ'], codes: ['Pad:journal'], touch: 'Pause → Journal', pad: 'View / Pavé tactile' },
-    pause: { title: 'Pause', keys: ['Escape'], codes: ['Escape', 'Pad:pause', 'Touch:pause'], touch: 'Ⅱ', pad: 'Menu / Options' }
-  });
-  const DEFAULT_BINDINGS = Object.freeze(Object.fromEntries(Object.entries(ACTIONS).map(([key, action]) => [key, Object.freeze([...action.keys])])));
-  const validBinding = (code, action) => typeof code === 'string' &&
-    (/^(Key[A-Z]|Digit[0-9]|Numpad[0-9]|Arrow(Up|Down|Left|Right)|Space|Enter|Shift(Left|Right)|Backspace|Comma|Period|Slash|Semicolon|Quote|BracketLeft|BracketRight|Backslash|Minus|Equal)$/.test(code) || code === 'Escape' && action === 'pause' || code === 'Tab' && action === 'journal');
-  function normalizeBindings(candidate) {
-    const result = {};
-    const used = new Set();
-    for (const [action, defaults] of Object.entries(DEFAULT_BINDINGS)) {
-      const raw = candidate?.[action];
-      const keys = Array.isArray(raw) && raw.length > 0 && raw.length <= 3 && raw.every(code => validBinding(code, action)) ? [...new Set(raw)] : [...defaults];
-      if (keys.some(code => used.has(code))) return clone(DEFAULT_BINDINGS);
-      keys.forEach(code => used.add(code));
-      result[action] = keys;
-    }
-    return result;
-  }
-  const actionKeys = (profile, action) => profile?.options?.bindings?.[action] || DEFAULT_BINDINGS[action];
-  const actionCodes = (profile, action) => [...actionKeys(profile, action), ...(ACTIONS[action].codes || [])];
-  function keyLabel(code) {
-    const names = { ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', Space: 'Espace', Enter: 'Entrée', Escape: 'Échap', Tab: 'Tab', ShiftLeft: 'Maj gauche', ShiftRight: 'Maj droite', Backspace: 'Retour arrière', Comma: ',', Period: '.', Slash: '/', Semicolon: ';', Quote: "'", BracketLeft: '[', BracketRight: ']', Backslash: '\\', Minus: '-', Equal: '=' };
-    return names[code] || code.replace(/^Key|^Digit/, '').replace(/^Numpad/, 'Pavé ');
-  }
-  function actionLabel(profile, device, action) {
-    const definition = ACTIONS[action];
-    if (device === 'touch' && definition.touch) return definition.touch;
-    if (device === 'gamepad' && definition.pad) return definition.pad;
-    const keys = actionKeys(profile, action).map(keyLabel).join(' / ');
-    return device === 'mouse' && definition.mouse ? `${keys} / ${definition.mouse}` : keys;
-  }
-  function remapBinding(profile, action, code) {
-    if (!Object.hasOwn(ACTIONS, action) || !validBinding(code, action)) return 'Cette touche est réservée ou indisponible. Choisissez une touche simple.';
-    const bindings = normalizeBindings(profile.options.bindings);
-    const conflict = Object.entries(bindings).find(([other, keys]) => other !== action && keys.includes(code));
-    if (conflict) return `${keyLabel(code)} est déjà utilisée pour « ${ACTIONS[conflict[0]].title} ». Choisissez une autre touche.`;
-    profile.options.bindings = { ...bindings, [action]: [code] };
-    return '';
-  }
-  function controlsSummary(profile, device) {
-    const label = action => actionLabel(profile, device, action);
-    const move = device === 'touch' ? 'Joystick : marcher · glisser sur la vue : regarder' : device === 'gamepad' ? 'Stick gauche : marcher · stick droit : regarder' :
-      `${label('forward')} / ${label('backward')} : avancer / reculer · ${label('strafeLeft')} / ${label('strafeRight')} : pas de côté · ${label('turnLeft')} / ${label('turnRight')} : tourner · souris : regarder`;
-    return `${move} · ${label('run')} : courir · ${label('interact')} : examiner · ${label('call')} : appeler Aziz · ${label('signal')} : signal · ${label('flash')} : flash · ${label('lamp')} : lampe · ${label('journal')} : carnet · ${label('pause')} : pause.`;
-  }
-  function collectionEntries(profile, { category = 'archives', filter = 'all', chapter = 'all' } = {}) {
-    let entries;
-    if (category === 'achievements') entries = Data.ACHIEVEMENTS.map(item => {
-      const found = profile.achievements.includes(item.id);
-      const secret = item.id === 'aube' && !found;
-      return { id: item.id, found, title: secret ? 'Succès secret' : item.title,
-        text: `${found ? 'Obtenu' : 'À accomplir'} · ${secret ? 'Découvrez un dénouement rare.' : item.description}` };
-    });
-    else if (category === 'endings') entries = Object.entries(Data.ENDINGS).map(([id, ending]) => {
-      const found = profile.endings.includes(id);
-      return { id, found, title: found ? ending.title : 'Fin non découverte', text: found ? ending.text : 'Poursuivez votre relation avec Aziz pour découvrir un autre dénouement.' };
-    });
-    else entries = Data.ARCHIVES.filter(item => chapter === 'all' || item.chapter === Number(chapter)).map(item => {
-      const found = profile.archives.includes(item.id);
-      return { id: item.id, found, title: item.title, text: found ? item.text : 'Document non découvert.' };
-    });
-    return entries.filter(entry => filter === 'all' || (filter === 'found' ? entry.found : !entry.found));
-  }
-  function notebookEntries(profile) {
-    const discovered = new Set(profile.notebook || []);
-    return Data.CHAPTERS.map(chapter => ({
-      id: chapter.id, title: chapter.title,
-      entries: [
-        ...chapter.objects.filter(object => discovered.has(object.id)).map(object => ({
-          title: object.label,
-          text: object.type === 'inscription' ? object.text : chapter.mechanic === 'align' ?
-            `Orientation constatée : ${ORIENTATIONS[object.targetOrientation]}.` : 'Mécanisme actionné au cours d’une expédition.'
-        })),
-        ...Data.ARCHIVES.filter(archive => archive.chapter === chapter.index && profile.archives.includes(archive.id)).map(archive => ({ title: archive.title, text: archive.text }))
-      ]
-    })).filter(chapter => chapter.entries.length);
-  }
-  const DEFAULT_OPTIONS = Object.freeze({
-    volume: .68,
-    effectsVolume: 1,
-    ambienceVolume: .8,
-    voiceVolume: 1,
-    reduceDynamicRange: false,
-    brightness: 1,
-    reduceFlashes: false,
-    sensitivity: .9,
-    fov: 66,
-    quality: 'auto',
-    subtitles: true,
-    voices: false,
-    reduceMotion: false,
-    largeText: false,
-    highContrast: false,
-    directionCues: true,
-    bindings: DEFAULT_BINDINGS,
-    touchScale: 1,
-    touchSide: 'right',
-    touchSprint: 'toggle'
-  });
-  const DEFAULT_PROFILE = Object.freeze({
-    difficulty: 'expedition',
-    unlocked: 1,
-    archives: [],
-    achievements: [],
-    endings: [],
-    visited: [],
-    notebook: [],
-    notebookRecent: null,
-    onboardingComplete: false,
-    options: DEFAULT_OPTIONS
-  });
-  const DEFAULT_STATS = Object.freeze({
-    calls: 0,
-    flashes: 0,
-    hits: 0,
-    signals: 0,
-    revives: 0,
-    deaths: 0,
-    puzzleErrors: 0,
-    correctResponses: 0,
-    objectives: 0,
-    objectiveAttempts: 0,
-    chaptersCompleted: 0,
-    startedAt: 0
-  });
-  const DEFAULT_CHAPTER_STATS = Object.freeze({ calls: 0, flashes: 0, hits: 0, mirrorErrors: 0 });
+  const { $, clone, ORIENTATIONS, TOWARD, actionKeys, actionCodes, actionLabel, DEFAULT_PROFILE, DEFAULT_STATS, DEFAULT_CHAPTER_STATS, finite, bounded, DIFFICULTY_ORDER, knownDifficulty, emptyCampaignEvents } = window.AZIZ_PROFILE;
 
-  const finite = (value, fallback = 0) => Number.isFinite(value) ? value : fallback;
-  const bounded = (value, minimum, maximum, fallback = minimum) => clamp(finite(value, fallback), minimum, maximum);
-  const uniqueAllowed = (values, allowed) => [...new Set((Array.isArray(values) ? values : []).filter(value => allowed.has(value)))];
-  const DIFFICULTY_ORDER = ['exploration', 'expedition', 'eclipse'];
-  const knownDifficulty = value => DIFFICULTY_ORDER.includes(value) ? value : null;
-  const emptyCampaignEvents = () => ({ objectives: [], responses: [], chapters: [] });
-  const connectedGamepad = () => Array.from(navigator.getGamepads?.() || []).find(pad => pad && pad.connected !== false);
+  // Conduits du Puits (0 à 2), puis rainures du Palais (pylônes I à V) : couleur, nom, voix.
+  const CONDUITS = [
+    { color: '#63c9c4', name: Texts.conduitDuSouffleSaPierre, tone: 262, length: 1.5, wave: 'sine' },
+    { color: '#b9a7e0', name: Texts.conduitDuSilenceSaPierre, tone: 87, length: 2.2, wave: 'sine' },
+    { color: '#ffc65a', name: Texts.conduitDuSoleilSaPierre, tone: 392, length: .9, wave: 'triangle' },
+    ...Visuals.PYLON_COLORS.map((color, index) => ({ color, name: Texts.rainureDuPyloneIl(['I', 'II', 'III', 'IV', 'V'][index]), tone: [196, 220, 262, 294, 330][index], length: 1.2, wave: 'triangle' }))
+  ];
 
-  class Storage {
-    constructor() {
-      this.memory = new Map();
-      this.degraded = false;
-      this.onDegraded = null;
-    }
-
-    markDegraded() {
-      if (this.degraded) return;
-      this.degraded = true;
-      queueMicrotask(() => this.onDegraded?.());
-    }
-
-    read(key) {
-      if (this.degraded && this.memory.has(key)) return this.memory.get(key);
-      try {
-        const value = localStorage.getItem(key);
-        this.memory.set(key, value);
-        return value;
-      } catch {
-        this.markDegraded();
-        return this.memory.get(key) ?? null;
-      }
-    }
-
-    write(key, value) {
-      this.memory.set(key, value);
-      try {
-        localStorage.setItem(key, value);
-        return true;
-      } catch {
-        this.markDegraded();
-        return false;
-      }
-    }
-
-    remove(key) {
-      this.memory.set(key, null);
-      try {
-        localStorage.removeItem(key);
-        return true;
-      } catch {
-        this.markDegraded();
-        return false;
-      }
-    }
-
-    normalizeProfile(candidate) {
-      const raw = candidate && typeof candidate === 'object' ? candidate : {};
-      const rawOptions = raw.options && typeof raw.options === 'object' ? raw.options : {};
-      const difficulty = typeof raw.difficulty === 'string' && Object.hasOwn(Data.DIFFICULTIES, raw.difficulty) ? raw.difficulty : DEFAULT_PROFILE.difficulty;
-      const archiveIds = new Set(Data.ARCHIVES.map(item => item.id));
-      const achievementIds = new Set(Data.ACHIEVEMENTS.map(item => item.id));
-      const endingIds = new Set(Object.keys(Data.ENDINGS));
-      const chapterIds = new Set(Data.CHAPTERS.map(item => item.id));
-      const noteIds = new Set(Data.CHAPTERS.flatMap(chapter => chapter.objects.filter(object => object.type === 'inscription' || object.type === chapter.kind).map(object => object.id)));
-      const recent = raw.notebookRecent;
-      const quality = ['auto', 'low', 'high'].includes(rawOptions.quality) ? rawOptions.quality : DEFAULT_OPTIONS.quality;
-      return {
-        difficulty,
-        unlocked: Math.trunc(bounded(raw.unlocked, 1, 6, 1)),
-        archives: uniqueAllowed(raw.archives, archiveIds),
-        achievements: uniqueAllowed(raw.achievements, achievementIds),
-        endings: uniqueAllowed(raw.endings, endingIds),
-        visited: uniqueAllowed(raw.visited, chapterIds),
-        notebook: uniqueAllowed(raw.notebook, noteIds),
-        notebookRecent: recent && chapterIds.has(recent.chapterId) && typeof recent.text === 'string' ? { chapterId: recent.chapterId, text: recent.text.trim().slice(0, 1000) } : null,
-        onboardingComplete: raw.onboardingComplete === true,
-        options: {
-          volume: bounded(rawOptions.volume, 0, 1, DEFAULT_OPTIONS.volume),
-          effectsVolume: bounded(rawOptions.effectsVolume, 0, 1, DEFAULT_OPTIONS.effectsVolume),
-          ambienceVolume: bounded(rawOptions.ambienceVolume, 0, 1, DEFAULT_OPTIONS.ambienceVolume),
-          voiceVolume: bounded(rawOptions.voiceVolume, 0, 1, DEFAULT_OPTIONS.voiceVolume),
-          reduceDynamicRange: rawOptions.reduceDynamicRange === true,
-          brightness: bounded(rawOptions.brightness, .7, 1.6, DEFAULT_OPTIONS.brightness),
-          reduceFlashes: rawOptions.reduceFlashes === true,
-          sensitivity: bounded(rawOptions.sensitivity, .3, 2, DEFAULT_OPTIONS.sensitivity),
-          fov: bounded(rawOptions.fov, 55, 85, DEFAULT_OPTIONS.fov),
-          quality,
-          subtitles: rawOptions.subtitles !== false,
-          voices: rawOptions.voices === true,
-          reduceMotion: rawOptions.reduceMotion === true,
-          largeText: rawOptions.largeText === true,
-          highContrast: rawOptions.highContrast === true,
-          directionCues: rawOptions.directionCues !== false,
-          bindings: normalizeBindings(rawOptions.bindings),
-          touchScale: bounded(rawOptions.touchScale, .85, 1.25, 1),
-          touchSide: rawOptions.touchSide === 'left' ? 'left' : 'right',
-          touchSprint: rawOptions.touchSprint === 'hold' ? 'hold' : 'toggle'
-        }
-      };
-    }
-
-    validProfile(candidate) {
-      return !!candidate && typeof candidate === 'object' &&
-        Array.isArray(candidate.archives) && Array.isArray(candidate.achievements) && Array.isArray(candidate.endings);
-    }
-
-    normalizeSave(candidate) {
-      if (!candidate || candidate.version !== Data.VERSION || !Number.isInteger(candidate.chapterIndex)) return null;
-      const chapterIndex = candidate.chapterIndex;
-      const level = Data.CHAPTERS[chapterIndex];
-      if (!level || !candidate.player || typeof candidate.player !== 'object') return null;
-      const walkable = (x, y) => Number.isFinite(x) && Number.isFinite(y) && x >= 1 && y >= 1 &&
-        x < level.w - 1 && y < level.h - 1 && level.grid[Math.floor(y)]?.[Math.floor(x)] === 0;
-      const playerX = walkable(candidate.player.x, candidate.player.y) ? candidate.player.x : level.start.x;
-      const playerY = walkable(candidate.player.x, candidate.player.y) ? candidate.player.y : level.start.y;
-      const objectIds = new Set(level.objects.map(item => item.id));
-      const completedIds = uniqueAllowed(candidate.completedIds, objectIds);
-      const rawObjectStates = candidate.objectStates && typeof candidate.objectStates === 'object' ? candidate.objectStates : {};
-      const objectStates = {};
-      for (const object of level.objects) {
-        const state = rawObjectStates[object.id];
-        if (!state || typeof state !== 'object') continue;
-        objectStates[object.id] = {
-          done: state.done === true,
-          used: state.used === true,
-          orientation: Math.trunc(bounded(state.orientation, 0, 3, object.orientation || 0)),
-          progress: bounded(state.progress, 0, 1, 0),
-          attempts: Math.trunc(bounded(state.attempts, 0, 99, 0)),
-          revealed: state.revealed === true
-        };
-      }
-      const rawEnemies = new Map((Array.isArray(candidate.enemyStates) ? candidate.enemyStates : []).map(item => [item?.id, item]));
-      const deadEnemies = new Set(Array.isArray(candidate.deadEnemies) ? candidate.deadEnemies : []);
-      const enemyStates = level.enemies.map(enemy => {
-        const raw = rawEnemies.get(enemy.id) || {};
-        const x = walkable(raw.x, raw.y) ? raw.x : enemy.x;
-        const y = walkable(raw.x, raw.y) ? raw.y : enemy.y;
-        return {
-          id: enemy.id,
-          x,
-          y,
-          health: bounded(raw.health, 0, Data.THREATS[enemy.type].health, enemy.health),
-          alive: deadEnemies.has(enemy.id) ? false : raw.alive !== false,
-          alert: bounded(raw.alert, 0, 1, 0),
-          memory: bounded(raw.memory, 0, 20, 0),
-          targetX: walkable(raw.targetX, raw.targetY) ? raw.targetX : null,
-          targetY: walkable(raw.targetX, raw.targetY) ? raw.targetY : null,
-          state: ['dormant', 'investigate', 'chase', 'search', 'stunned'].includes(raw.state) ? raw.state : 'dormant'
-        };
-      });
-      const rawAziz = candidate.aziz && typeof candidate.aziz === 'object' ? candidate.aziz : {};
-      const rawStats = candidate.stats && typeof candidate.stats === 'object' ? candidate.stats : {};
-      const rawChapterStats = candidate.chapterStats && typeof candidate.chapterStats === 'object' ? candidate.chapterStats : {};
-      const stats = {};
-      for (const key of Object.keys(DEFAULT_STATS)) stats[key] = Math.max(0, finite(rawStats[key], DEFAULT_STATS[key]));
-      // Les actions cumulées restent distinctes des événements validés une fois.
-      // Une ancienne sauvegarde ne permet de reconstruire que les étapes prouvées.
-      const reached = Data.CHAPTERS.slice(0, chapterIndex + 1);
-      const objectiveIds = new Set(reached.flatMap(chapter => chapter.objects.filter(object => object.type === chapter.kind).map(object => object.id)));
-      const responseIds = new Set(reached.flatMap(chapter => [
-        ...chapter.objects.filter(object => object.type === 'memory').map(object => `memory:${object.id}`),
-        ...chapter.enemies.filter(enemy => enemy.type === 'veiled').map(enemy => `veil:${enemy.id}`)
-      ]));
-      const rawEvents = candidate.campaignEvents;
-      const legacyCompleted = !rawEvents && stats.chaptersCompleted >= chapterIndex ? reached.slice(0, chapterIndex) : [];
-      const knownObjectives = [
-        ...legacyCompleted.flatMap(chapter => chapter.objects.filter(object => object.type === chapter.kind)),
-        ...level.objects.filter(object => object.type === level.kind && (completedIds.includes(object.id) || objectStates[object.id]?.done))
-      ];
-      const objectiveEvents = uniqueAllowed([...(Array.isArray(rawEvents?.objectives) ? rawEvents.objectives : []), ...knownObjectives.map(object => object.id)], objectiveIds);
-      const provenResponses = objectiveEvents.map(id => `memory:${id}`).filter(id => responseIds.has(id));
-      const campaignEvents = {
-        objectives: objectiveEvents,
-        responses: uniqueAllowed([...(Array.isArray(rawEvents?.responses) ? rawEvents.responses : []), ...provenResponses], responseIds),
-        chapters: uniqueAllowed(rawEvents ? rawEvents.chapters : legacyCompleted.map(chapter => chapter.id), new Set(reached.map(chapter => chapter.id)))
-      };
-      stats.objectiveAttempts = Math.max(stats.objectiveAttempts, stats.objectives, campaignEvents.objectives.length);
-      stats.objectives = campaignEvents.objectives.length;
-      stats.correctResponses = campaignEvents.responses.length;
-      stats.chaptersCompleted = campaignEvents.chapters.length;
-      const difficulty = knownDifficulty(candidate.difficulty);
-      const rawDifficulty = candidate.campaignDifficulty || {};
-      const started = knownDifficulty(rawDifficulty.started);
-      const played = [started, knownDifficulty(rawDifficulty.lowest), difficulty].filter(Boolean);
-      const campaignDifficulty = {
-        started,
-        lowest: played.length ? DIFFICULTY_ORDER[Math.min(...played.map(value => DIFFICULTY_ORDER.indexOf(value)))] : null,
-        fromStart: rawDifficulty.fromStart === true && !!started
-      };
-      const chapterStats = {};
-      for (const key of Object.keys(DEFAULT_CHAPTER_STATS)) chapterStats[key] = Math.max(0, finite(rawChapterStats[key], DEFAULT_CHAPTER_STATS[key]));
-      return {
-        version: Data.VERSION,
-        chapterIndex,
-        player: {
-          x: playerX,
-          y: playerY,
-          a: finite(candidate.player.a, level.start.a),
-          health: bounded(candidate.player.health, 0.1, 100, 100),
-          battery: bounded(candidate.player.battery, 0, 100, 100),
-          flashes: Math.trunc(bounded(candidate.player.flashes, 0, 6, 3)),
-          lampOn: candidate.player.lampOn !== false,
-          calm: bounded(candidate.player.calm, 0, 100, 100)
-        },
-        aziz: {
-          wake: bounded(rawAziz.wake, 0, 100, 100),
-          trust: bounded(rawAziz.trust, 0, 100, 50),
-          corruption: bounded(rawAziz.corruption, 0, 100, 0),
-          sync: bounded(rawAziz.sync, 0, 100, 35),
-          mode: Mechanics.normalizeMode(rawAziz.mode)
-        },
-        completedIds,
-        objectStates,
-        enemyStates,
-        elapsed: Math.max(0, finite(candidate.elapsed, 0)),
-        campaignElapsed: Math.max(0, finite(candidate.campaignElapsed, finite(candidate.elapsed, 0))),
-        difficulty,
-        campaignDifficulty,
-        campaignEvents,
-        stats,
-        chapterStats,
-        savedAt: typeof candidate.savedAt === 'string' ? candidate.savedAt : null
-      };
-    }
-
-    getProfile() {
-      try { return this.normalizeProfile(JSON.parse(this.read(PROFILE_KEY))); }
-      catch { return this.normalizeProfile(null); }
-    }
-
-    saveProfile(profile) {
-      this.write(PROFILE_KEY, JSON.stringify(this.normalizeProfile(profile)));
-    }
-
-    getSave() {
-      try { return this.normalizeSave(JSON.parse(this.read(STORAGE_KEY))); }
-      catch { return null; }
-    }
-
-    save(snapshot) {
-      const normalized = this.normalizeSave({ ...snapshot, version: Data.VERSION });
-      if (!normalized) throw new Error('État de campagne invalide.');
-      normalized.savedAt = new Date().toISOString();
-      this.write(STORAGE_KEY, JSON.stringify(normalized));
-      return normalized;
-    }
-
-    clear() {
-      this.remove(STORAGE_KEY);
-    }
-
-    export() {
-      return JSON.stringify({
-        schema: 'aziz-save',
-        version: Data.VERSION,
-        exportedAt: new Date().toISOString(),
-        buildRevision: window.AZIZ_RELEASE?.revision || 'local',
-        save: this.getSave(),
-        profile: this.getProfile()
-      }, null, 2);
-    }
-
-    prepareImport(text) {
-      const bundle = JSON.parse(text);
-      if (!bundle || bundle.schema !== 'aziz-save' || bundle.version !== Data.VERSION || !this.validProfile(bundle.profile)) {
-        throw new Error('Sauvegarde AZIZ v1.2.0 invalide.');
-      }
-      const profile = this.normalizeProfile(bundle.profile);
-      const save = bundle.save === null ? null : this.normalizeSave(bundle.save);
-      if (bundle.save !== null && !save) throw new Error('État de campagne corrompu ou incompatible.');
-      return { profile, save };
-    }
-
-    import(text) {
-      const { profile, save } = this.prepareImport(text);
-      this.write(PROFILE_KEY, JSON.stringify(profile));
-      if (save) this.write(STORAGE_KEY, JSON.stringify(save));
-      return { profile, save };
-    }
-  }
-
-  class AudioEngine {
-    constructor(profile) {
-      this.profile = profile;
-      this.ctx = null;
-      this.master = null;
-      this.buses = null;
-      this.compressor = null;
-      this.suspended = true;
-      this.voiceToken = 0;
-      this.previewToken = 0;
-      this.previewActive = false;
-      this.voiceActive = false;
-      this.drone = null;
-      this.pulse = null;
-      this.nextBeat = 0;
-      this.nextCreak = 0;
-    }
-
-    ensure() {
-      if (this.ctx) {
-        if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
-        this.applyMix();
-        return true;
-      }
-      const AudioContextClass = window.AudioContext || window.webkitAudioContext;
-      if (!AudioContextClass) return false;
-      try {
-        this.ctx = new AudioContextClass();
-        this.master = this.ctx.createGain();
-        this.buses = { effects: this.ctx.createGain(), ambience: this.ctx.createGain() };
-        this.buses.effects.connect(this.master);
-        this.buses.ambience.connect(this.master);
-        this.compressor = this.ctx.createDynamicsCompressor?.();
-        if (this.compressor) this.master.connect(this.compressor).connect(this.ctx.destination);
-        else this.master.connect(this.ctx.destination);
-        this.applyMix();
-        const oscillator = this.ctx.createOscillator();
-        const gain = this.ctx.createGain();
-        oscillator.type = 'sawtooth';
-        oscillator.frequency.value = 39;
-        gain.gain.value = .026;
-        oscillator.connect(gain).connect(this.buses.ambience);
-        oscillator.start();
-        this.drone = { oscillator, gain };
-        return true;
-      } catch {
-        this.ctx = null;
-        return false;
-      }
-    }
-
-    applyMix() {
-      const options = this.profile.options;
-      if (this.master) this.master.gain.value = options.volume * .24;
-      if (this.buses) {
-        this.buses.effects.gain.value = finite(options.effectsVolume, 1);
-        this.buses.ambience.gain.value = finite(options.ambienceVolume, .8);
-      }
-      if (this.compressor) {
-        this.compressor.threshold.value = options.reduceDynamicRange ? -24 : 0;
-        this.compressor.knee.value = options.reduceDynamicRange ? 18 : 0;
-        this.compressor.ratio.value = options.reduceDynamicRange ? 4 : 1;
-        this.compressor.attack.value = .01;
-        this.compressor.release.value = .2;
-      }
-      if (this.voiceActive && (!options.voices || options.volume <= 0 || options.voiceVolume <= 0)) this.cancelSpeech();
-    }
-
-    cancelSpeech() {
-      this.voiceToken++;
-      this.voiceActive = false;
-      window.speechSynthesis?.cancel();
-    }
-
-    localVoice() {
-      try {
-        return window.speechSynthesis?.getVoices?.().filter(voice => voice.localService === true && /^fr(?:-|_|$)/i.test(voice.lang))
-          .sort((a, b) => Number(b.lang === 'fr-FR') - Number(a.lang === 'fr-FR') || String(a.name).localeCompare(String(b.name)))[0] || null;
-      } catch { return null; }
-    }
-
-    preview(category) {
-      const restorePause = this.previewActive ? this.previewRestorePause : this.suspended;
-      this.previewRestorePause = restorePause;
-      this.previewActive = true;
-      const token = ++this.previewToken;
-      this.suspended = false;
-      if (!this.ensure()) { this.suspended = restorePause; this.previewActive = false; return false; }
-      if (category === 'voice') this.voice('Je tiens la lumière.');
-      else this.tone(category === 'ambience' ? 96 : 486, .4, 'sine', .12, 0, category);
-      setTimeout(() => {
-        if (this.previewToken !== token) return;
-        this.previewActive = false;
-        if (restorePause) this.suspend(true);
-      }, category === 'voice' ? 2600 : 650);
-      return true;
-    }
-
-    tone(frequency = 180, duration = .16, type = 'sine', volume = .12, pan = 0, category = 'effects') {
-      if (!this.ensure()) return;
-      const oscillator = this.ctx.createOscillator();
-      const gain = this.ctx.createGain();
-      const now = this.ctx.currentTime;
-      oscillator.type = type;
-      oscillator.frequency.setValueAtTime(Math.max(20, frequency), now);
-      oscillator.frequency.exponentialRampToValueAtTime(Math.max(24, frequency * .66), now + duration);
-      gain.gain.setValueAtTime(Math.max(.001, volume), now);
-      gain.gain.exponentialRampToValueAtTime(.001, now + duration);
-      oscillator.connect(gain);
-      if (this.ctx.createStereoPanner) {
-        const panner = this.ctx.createStereoPanner();
-        panner.pan.value = clamp(pan, -1, 1);
-        gain.connect(panner).connect(this.buses[category] || this.buses.effects);
-      } else gain.connect(this.buses[category] || this.buses.effects);
-      oscillator.start(now);
-      oscillator.stop(now + duration);
-    }
-
-    noise(duration = .2, volume = .1, pan = 0, category = 'effects') {
-      if (!this.ensure()) return;
-      const size = Math.ceil(this.ctx.sampleRate * duration);
-      const buffer = this.ctx.createBuffer(1, size, this.ctx.sampleRate);
-      const channel = buffer.getChannelData(0);
-      for (let index = 0; index < size; index++) channel[index] = (Math.random() * 2 - 1) * (1 - index / size);
-      const source = this.ctx.createBufferSource();
-      const gain = this.ctx.createGain();
-      source.buffer = buffer;
-      gain.gain.value = volume;
-      source.connect(gain);
-      if (this.ctx.createStereoPanner) {
-        const panner = this.ctx.createStereoPanner();
-        panner.pan.value = clamp(pan, -1, 1);
-        gain.connect(panner).connect(this.buses[category] || this.buses.effects);
-      } else gain.connect(this.buses[category] || this.buses.effects);
-      source.start();
-    }
-
-    step(running) {
-      this.tone(running ? 88 : 72, .055, 'triangle', running ? .045 : .026, Math.random() * .3 - .15);
-      this.noise(.035, running ? .028 : .014);
-    }
-
-    voice(text, altered = false) {
-      const options = this.profile.options;
-      if (this.suspended || !options.voices || options.volume <= 0 || options.voiceVolume <= 0) {
-        if (this.voiceActive) this.cancelSpeech();
-        return false;
-      }
-      // A newer request supersedes an older utterance even if its local voice
-      // disappeared between calls and it must immediately fall back to text.
-      this.cancelSpeech();
-      const localVoice = this.localVoice();
-      if (!localVoice || typeof window.SpeechSynthesisUtterance !== 'function') {
-        this.onVoiceFallback?.(text);
-        return false;
-      }
-      const token = this.voiceToken;
-      const utterance = new window.SpeechSynthesisUtterance(text);
-      utterance.voice = localVoice;
-      utterance.lang = localVoice.lang;
-      utterance.rate = altered ? .68 : .82;
-      utterance.pitch = altered ? .42 : .75;
-      utterance.volume = options.volume * finite(options.voiceVolume, 1) * .62;
-      let failed = false;
-      const fallback = () => {
-        if (!failed && token === this.voiceToken && !this.suspended) {
-          failed = true;
-          this.voiceActive = false;
-          this.onVoiceFallback?.(text);
-        }
-      };
-      utterance.onerror = event => { if (!['canceled', 'interrupted'].includes(event.error)) fallback(); };
-      utterance.onend = () => { if (token === this.voiceToken) this.voiceActive = false; };
-      try {
-        this.voiceActive = true;
-        window.speechSynthesis.speak(utterance);
-        return true;
-      } catch { fallback(); return false; }
-    }
-
-    update(time, tension, wake, corruption) {
-      if (!this.ctx || !this.master) return;
-      this.applyMix();
-      this.drone.gain.gain.value = .018 + tension * .058 + (100 - wake) / 4300 + corruption / 6000;
-      if (time > this.nextBeat && tension > .26) {
-        this.tone(48 + tension * 14, .095, 'sine', .045 + tension * .075, 0, 'ambience');
-        this.nextBeat = time + .96 - tension * .5;
-      }
-      if (time > this.nextCreak && tension > .44) {
-        this.tone(112 + Math.random() * 60, .42, 'sawtooth', .018, 0, 'ambience');
-        this.nextCreak = time + 5 + Math.random() * 7;
-      }
-    }
-
-    suspend(suspended) {
-      this.suspended = suspended;
-      this.previewToken++;
-      this.previewActive = false;
-      if (suspended) this.cancelSpeech();
-      if (!this.ctx) return;
-      const action = suspended ? this.ctx.suspend() : this.ctx.resume();
-      action?.catch?.(() => {});
-    }
-
-    resetTimeline() {
-      this.nextBeat = 0;
-      this.nextCreak = 0;
-      this.cancelSpeech();
-    }
-  }
-
-  class Input {
-    constructor(canvas, getGame, getProfile = () => getGame()?.profile) {
-      this.canvas = canvas;
-      this.getGame = getGame;
-      this.getProfile = getProfile;
-      this.keys = new Set();
-      this.pressed = new Set();
-      this.gamepadHeld = new Map();
-      this.turn = 0;
-      this.touchX = 0;
-      this.touchY = 0;
-      this.touchSprintActive = false;
-      this.touchSprintPointers = new Set();
-      this.lastDevice = 'keyboard';
-      this.touchEnabled = matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
-      addEventListener('keydown', event => {
-        if (event.repeat) return;
-        this.setDevice('keyboard');
-        if (this.getGame()?.mode !== 'playing' || event.target?.matches?.('input, select, textarea')) return;
-        if (event.ctrlKey || event.metaKey || event.altKey) return;
-        if (!this.keys.has(event.code)) this.pressed.add(event.code);
-        this.keys.add(event.code);
-        if (Object.keys(ACTIONS).some(action => actionCodes(this.getProfile(), action).includes(event.code))) event.preventDefault();
-      });
-      addEventListener('keyup', event => this.keys.delete(event.code));
-      addEventListener('blur', () => {
-        this.reset();
-        if (this.getGame()?.mode === 'playing') this.getGame().togglePause();
-      });
-      addEventListener('mousemove', event => {
-        if (document.pointerLockElement === this.canvas && event.movementX) {
-          this.turn += event.movementX * .0025;
-          this.setDevice('mouse');
-        }
-      });
-      addEventListener('pointerdown', event => this.setDevice(event.pointerType === 'touch' ? 'touch' : 'mouse'));
-      this.canvas.addEventListener('pointerdown', event => {
-        const game = this.getGame();
-        if (game?.mode !== 'playing' || event.pointerType === 'touch') return;
-        if (event.button === 0) {
-          if (document.pointerLockElement === this.canvas) this.pressed.add('Mouse0');
-          else {
-            try { this.canvas.requestPointerLock?.()?.catch?.(() => {}); } catch { /* Le clavier reste disponible. */ }
-          }
-        }
-        if (event.button === 2) this.pressed.add('Mouse2');
-        this.setDevice('mouse');
-      });
-      this.bindTouch();
-    }
-
-    bindTouch() {
-      const stick = $('#touch-stick');
-      const knob = stick.querySelector('i');
-      let active = null;
-      let center = { x: 0, y: 0 };
-      let radius = 45;
-      const move = event => {
-        if (active === null) return;
-        const point = [...(event.changedTouches || [])].find(touch => touch.identifier === active);
-        if (!point) return;
-        let dx = point.clientX - center.x;
-        let dy = point.clientY - center.y;
-        const distance = Math.hypot(dx, dy) || 1;
-        const magnitude = Math.min(radius, distance);
-        dx = dx / distance * magnitude;
-        dy = dy / distance * magnitude;
-        knob.style.transform = `translate(${dx}px,${dy}px)`;
-        this.touchX = dx / radius;
-        this.touchY = dy / radius;
-        this.setDevice('touch');
-      };
-      const start = event => {
-        if (active !== null || this.getGame()?.mode !== 'playing') return;
-        const point = event.changedTouches[0];
-        if (!point) return;
-        active = point.identifier;
-        const rect = stick.getBoundingClientRect();
-        radius = Math.max(20, rect.width * .32);
-        center = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
-        move(event);
-        event.preventDefault();
-      };
-      const end = event => {
-        if (event.changedTouches && ![...event.changedTouches].some(touch => touch.identifier === active)) return;
-        active = null;
-        this.touchX = 0;
-        this.touchY = 0;
-        knob.style.transform = '';
-        event.preventDefault();
-      };
-      stick.addEventListener('touchstart', start, { passive: false });
-      stick.addEventListener('touchmove', move, { passive: false });
-      stick.addEventListener('touchend', end, { passive: false });
-      stick.addEventListener('touchcancel', end, { passive: false });
-      $$('#touch-controls button').forEach(button => button.addEventListener('pointerdown', event => {
-        if (this.getGame()?.mode !== 'playing') return;
-        if (button.dataset.action === 'run') {
-          if (this.getProfile()?.options.touchSprint === 'hold') {
-            this.touchSprintPointers.add(event.pointerId);
-            this.touchSprintActive = true;
-            button.setPointerCapture?.(event.pointerId);
-          } else this.touchSprintActive = !this.touchSprintActive;
-          this.updateSprintButton();
-        } else this.pressed.add(`Touch:${button.dataset.action}`);
-        this.setDevice('touch');
-        event.preventDefault();
-      }));
-      const releaseSprint = event => {
-        if (!this.touchSprintPointers.delete(event.pointerId)) return;
-        this.touchSprintActive = this.touchSprintPointers.size > 0;
-        this.updateSprintButton();
-      };
-      addEventListener('pointerup', releaseSprint);
-      addEventListener('pointercancel', releaseSprint);
-      let lookId = null;
-      let lastX = 0;
-      this.canvas.addEventListener('touchstart', event => {
-        if (lookId !== null || this.getGame()?.mode !== 'playing') return;
-        const touch = [...event.changedTouches][0];
-        if (touch) {
-          lookId = touch.identifier;
-          lastX = touch.clientX;
-        }
-      }, { passive: true });
-      this.canvas.addEventListener('touchmove', event => {
-        const touch = [...event.changedTouches].find(item => item.identifier === lookId);
-        if (touch) {
-          this.turn += (touch.clientX - lastX) * .009;
-          lastX = touch.clientX;
-          this.setDevice('touch');
-        }
-      }, { passive: true });
-      const clearLook = event => {
-        if ([...event.changedTouches].some(item => item.identifier === lookId)) lookId = null;
-      };
-      this.canvas.addEventListener('touchend', clearLook, { passive: true });
-      this.canvas.addEventListener('touchcancel', clearLook, { passive: true });
-      this.resetTouch = () => { active = null; lookId = null; knob.style.transform = ''; };
-    }
-
-    setDevice(device) {
-      if (this.lastDevice === device) return;
-      this.lastDevice = device;
-      this.onDeviceChange?.();
-    }
-
-    observeGamepad(pad) {
-      if (!pad) { this.gamepadObservation = null; return; }
-      const previous = this.gamepadObservation;
-      const active = pad.buttons.some((button, index) => button.pressed && !previous?.buttons[index]) ||
-        pad.axes.some((axis, index) => Math.abs(axis) > .18 && Math.abs(axis - (previous?.axes[index] || 0)) > .04);
-      this.gamepadObservation = { buttons: pad.buttons.map(button => button.pressed), axes: [...pad.axes] };
-      if (active) this.setDevice('gamepad');
-    }
-
-    updateSprintButton() {
-      const button = $('#touch-controls [data-action="run"]');
-      button?.setAttribute?.('aria-pressed', String(this.touchSprintActive));
-      if (button) button.textContent = this.touchSprintActive ? 'COURSE ✓' : 'COURIR';
-    }
-
-    down(...codes) {
-      return codes.some(code => this.keys.has(code));
-    }
-
-    reset() {
-      this.keys.clear();
-      this.pressed.clear();
-      this.turn = 0;
-      this.touchX = 0;
-      this.touchY = 0;
-      this.touchSprintActive = false;
-      this.touchSprintPointers?.clear();
-      this.resetTouch?.();
-      this.updateSprintButton();
-      const knob = $('#touch-stick i');
-      if (knob) knob.style.transform = '';
-      const pad = connectedGamepad();
-      this.gamepadHeld.clear();
-      for (const index of [0, 1, 2, 3, 4, 8, 9]) this.gamepadHeld.set(index, pad?.buttons[index]?.pressed === true);
-    }
-
-    take(...codes) {
-      const hit = codes.some(code => this.pressed.has(code));
-      codes.forEach(code => this.pressed.delete(code));
-      return hit;
-    }
-
-    pollGamepad() {
-      const gamepad = connectedGamepad();
-      this.observeGamepad(gamepad);
-      if (!gamepad) {
-        this.gamepadHeld.clear();
-        return { moveX: 0, moveY: 0, turn: 0, run: false };
-      }
-      const mapping = new Map([[0, 'Pad:interact'], [1, 'Pad:signal'], [2, 'Pad:call'], [3, 'Pad:flash'], [4, 'Pad:lamp'], [8, 'Pad:journal'], [9, 'Pad:pause']]);
-      for (const [index, code] of mapping) {
-        const held = gamepad.buttons[index]?.pressed === true;
-        if (held && !this.gamepadHeld.get(index) && this.getGame()?.mode === 'playing') this.pressed.add(code);
-        this.gamepadHeld.set(index, held);
-      }
-      return {
-        moveX: Math.abs(gamepad.axes[0] || 0) > .18 ? gamepad.axes[0] : 0,
-        moveY: Math.abs(gamepad.axes[1] || 0) > .18 ? gamepad.axes[1] : 0,
-        turn: Math.abs(gamepad.axes[2] || 0) > .18 ? gamepad.axes[2] : 0,
-        run: gamepad.buttons[10]?.pressed === true
-      };
-    }
-
-    endFrame() {
-      this.pressed.clear();
-      this.turn = 0;
-    }
-  }
+  // Rappels vers les menus, remplis par interface.js.
+  const ui = { syncModalState() {}, updateContinueButton() {}, openPanel() {}, closePanel() {} };
 
   class Game {
     constructor(canvas, storage, profile, input, audio) {
@@ -888,8 +49,23 @@
       this.challenge = null;
       this.noiseEvent = null;
       this.depth = new Float32Array(0);
+      this.createRenderer();
       this.loop = this.loop.bind(this);
       requestAnimationFrame(this.loop);
+    }
+
+    // « Économie » garde le rendu Canvas ; les autres niveaux utilisent WebGL2 s'il existe.
+    createRenderer() {
+      const quality = this.profile.options.quality;
+      if (this.rendererQuality === quality && !this.gpu?.failed) return;
+      this.rendererQuality = quality;
+      const settings = { quality, automatic: quality === 'auto', mobile: innerWidth < 760 || this.input.touchEnabled };
+      if (quality === 'low' || !Renderer) { this.gpu?.dispose(); this.gpu = null; }
+      else if (this.gpu && !this.gpu.failed) this.gpu.configure(settings);
+      else {
+        try { this.gpu = Renderer.create(settings); }
+        catch (error) { console.warn('AZIZ : WebGL2 indisponible, rendu Canvas utilisé.', error); this.gpu = null; }
+      }
     }
 
     start(index = 0, save = null) {
@@ -932,13 +108,63 @@
       this.objectiveCount = this.level.objects.filter(object => object.type === this.level.kind && object.done).length;
       this.objectiveComplete = this.objectiveCount >= this.level.target;
       this.elapsed = state?.elapsed || 0;
+      this.pitch = 0;
+      this.wade = this.inWater(this.player.x, this.player.y) ? 1 : 0;
+      this.roof = Atmosphere?.createRoof(this.level) || null;
+      this.lastThunder = -1;
+      // Le rayon d'Aziz entre par la première brèche et progresse de mécanisme en mécanisme jusqu'à la sortie.
+      const shaft = this.roof?.holes[0] || this.level.start;
+      this.beam = { ...Mechanics.planBeam(this.level, { x: Math.floor(shaft.x) + .5, y: Math.floor(shaft.y) + .5 }), front: Infinity, segments: [], target: null };
+      const corners = new Map();
+      for (const leg of this.beam.legs) leg.slice(1, -1).forEach((point, index) => {
+        const before = leg[index], after = leg[index + 2];
+        corners.set(`${point.x}:${point.y}`, { ...point, type: 'relay', facing: Math.atan2(Math.sign(before.y - point.y) + Math.sign(after.y - point.y), Math.sign(before.x - point.x) + Math.sign(after.x - point.x)) });
+      });
+      (this.level.decor ||= []).push(...corners.values());
+      // Miroirs : là où un mauvais reflet frappe le mur, un œil gravé regarde la bonne direction.
+      if (this.level.mechanic === 'align') for (const mirror of this.level.objects.filter(object => object.type === this.level.kind)) for (let heading = 0; heading < 4; heading++) {
+        if (heading === mirror.targetOrientation) continue;
+        const { points, turn } = Mechanics.strayBeam(this.level, this.beam.relays, mirror, heading), spot = points.at(-1);
+        const facing = turn + 2 & 3, gaze = (mirror.targetOrientation - facing + 4) % 4;
+        if (!this.level.decor.some(item => item.type === 'eye' && Math.hypot(item.x - spot.x, item.y - spot.y) < .1)) this.level.decor.push({ ...spot, type: 'eye', facing: facing * Math.PI / 2 - Math.PI / 2, orientation: gaze });
+      }
+      // Chaque conduit court jusqu'à son mécanisme, sous une enseigne visible de loin.
+      const paved = new Set();
+      this.level.conduits = Mechanics.planConduits(this.level, this.beam);
+      for (const { id, slot, points } of this.level.conduits) {
+        // Au Palais, la pointe du pylône cacherait l'enseigne : elle pend à côté, hors du rayon et de ses relais.
+        const stone = this.level.objects.find(object => object.id === id), free = ([dx, dy]) => this.level.grid[Math.floor(stone.y + dy)][Math.floor(stone.x + dx)] === 0 &&
+          !this.beam.legs.some(leg => leg.some((to, index) => index && Mechanics.segmentDistance(stone.x + dx, stone.y + dy, leg[index - 1], to) < .3));
+        const [dx, dy] = slot > 2 && Mechanics.HEADINGS.find(free) || [0, 0];
+        this.level.decor.push({ x: stone.x + dx * .7, y: stone.y + dy * .7, type: 'emblem', orientation: slot, stone: id });
+        points.slice(1).forEach((to, index) => {
+          const from = points[index], length = Math.hypot(to.x - from.x, to.y - from.y);
+          for (let at = 0; at < length; at++) {
+            const along = (at + (index || at ? .5 : .54)) / length, x = from.x + (to.x - from.x) * along, y = from.y + (to.y - from.y) * along, key = `${x.toFixed(1)}:${y.toFixed(1)}`;
+            // Deux rainures sur la même dalle : la première posée reste.
+            if (paved.has(key)) continue;
+            paved.add(key);
+            this.level.decor.push({ x, y, type: 'conduit', orientation: slot, stone: id, facing: Math.atan2(to.y - from.y, to.x - from.x) });
+          }
+        });
+      }
+      // Les herses se ferment après le calcul du trajet et de la voûte, qui lisent le plan ouvert.
+      this.level.roof = this.roof;
+      for (const gate of this.level.gates || []) this.level.grid[Math.floor(gate.y)][Math.floor(gate.x)] = 4;
+      this.explored = new Set(state?.explored || []);
+      this.exploredFrom = null;
       this.campaignElapsed = state?.campaignElapsed || 0;
       this.director = { pressure: .08 + index * .025, grace: 10, surge: 0, nextEvent: this.elapsed + 18 };
       this.ritual = null;
       this.challenge = null;
       this.noiseEvent = null;
       this.callCooldown = 0;
+      this.nod = { state: 'awake', clock: 0, time: 0, burst: 0, count: 0 };
       this.nextThreatCue = 0;
+      this.nextVoice = 0;
+      this.wellRead = false;
+      this.replyUntil = 0;
+      this.shifts = {};
       this.threatCueRemaining = 0;
       this.audio.resetTimeline?.();
       this.voiceFallbackTimer = 0;
@@ -950,7 +176,13 @@
       this.profile.visited = [...new Set([...this.profile.visited, this.level.id])];
       this.unlock('cartographe', this.profile.visited.length === 6);
       this.storage.saveProfile(this.profile);
+      if (this.gpu?.failed) this.createRenderer();
       this.resize(true);
+      this.updateBeam(0);
+      // Une ancienne sauvegarde peut se trouver derrière une herse encore fermée : elle repart de l'entrée.
+      const { start } = this.level, home = Math.floor(this.player.x) === Math.floor(start.x) && Math.floor(this.player.y) === Math.floor(start.y);
+      if (!home && !Mechanics.findGridRoute(this.level.grid, this.player, start).path.length) Object.assign(this.player, { x: start.x, y: start.y, a: start.a });
+      this.explore();
       this.updateHud();
       this.checkpoint = this.snapshot();
       this.save(true);
@@ -987,10 +219,12 @@
           alive: enemy.alive,
           alert: enemy.alert || 0,
           memory: enemy.memory || 0,
+          eclipses: enemy.eclipses || 0,
           targetX: Number.isFinite(enemy.targetX) ? enemy.targetX : null,
           targetY: Number.isFinite(enemy.targetY) ? enemy.targetY : null,
           state: enemy.state || 'dormant'
         })),
+        explored: [...(this.explored || [])],
         elapsed: this.elapsed,
         campaignElapsed: finite(this.campaignElapsed, this.elapsed),
         difficulty: this.profile.difficulty,
@@ -1069,13 +303,13 @@
     save(silent = false) {
       if (!this.level) return;
       this.storage.save(this.snapshot());
-      updateContinueButton();
-      if (!silent) this.say('Point de contrôle enregistré.', 2);
+      ui.updateContinueButton();
+      if (!silent) this.say(Texts.pointDeControleEnregistre, 2);
     }
 
     resize(force = false) {
       const quality = this.profile.options.quality;
-      const scale = quality === 'low' ? .64 : quality === 'high' ? Math.min(1.25, devicePixelRatio || 1) :
+      const scale = quality === 'low' ? .64 : quality === 'high' ? Math.min(1.25, devicePixelRatio || 1) : quality === 'ultra' ? Math.min(2, devicePixelRatio || 1) :
         (innerWidth < 760 || this.input.touchEnabled ? .72 : Math.min(1, devicePixelRatio || 1));
       const width = Math.max(160, Math.floor(innerWidth * scale));
       const height = Math.max(120, Math.floor(innerHeight * scale));
@@ -1087,13 +321,18 @@
     }
 
     wall(x, y) {
-      return y < 0 || x < 0 || y >= this.level.h || x >= this.level.w || this.level.grid[Math.floor(y)]?.[Math.floor(x)] === 1;
+      return y < 0 || x < 0 || y >= this.level.h || x >= this.level.w || this.level.grid[Math.floor(y)]?.[Math.floor(x)] !== 0;
+    }
+
+    inWater(x, y) {
+      return this.level.water?.[Math.floor(y)]?.[Math.floor(x)] === 1;
     }
 
     movePlayer(nextX, nextY) {
       const radius = .22;
-      if (!this.wall(nextX + radius, this.player.y) && !this.wall(nextX - radius, this.player.y)) this.player.x = nextX;
-      if (!this.wall(this.player.x, nextY + radius) && !this.wall(this.player.x, nextY - radius)) this.player.y = nextY;
+      // Seul le côté vers lequel on avance bloque : on peut toujours s'écarter d'une colonne frôlée.
+      if (!this.wall(nextX + Math.sign(nextX - this.player.x) * radius, this.player.y)) this.player.x = nextX;
+      if (!this.wall(this.player.x, nextY + Math.sign(nextY - this.player.y) * radius)) this.player.y = nextY;
     }
 
     hasLineOfSight(fromX, fromY, toX, toY) {
@@ -1112,13 +351,14 @@
       const distance = Math.hypot(dx, dy);
       const angle = Math.abs(angleDelta(this.player.a, Math.atan2(dy, dx)));
       const visible = this.hasLineOfSight(this.player.x, this.player.y, x, y);
-      const portable = visible && this.player.lampOn && this.player.battery > 0 && distance < 5.8 && angle < .31 ?
-        clamp(1 - distance / 6.2, 0, 1) : 0;
+      const portable = visible && this.player.lampOn && this.player.battery > 0 ? Mechanics.spotlight(angle, distance, Mechanics.LAMP) : 0;
       const projector = projectorState(this.aziz);
-      const unstable = projector.link < 28 && Math.floor(this.elapsed * 9) % 5 === 0;
-      const projected = visible && projector.online && !unstable && distance < projector.range && angle < projector.cone ?
-        clamp(1 - distance / (projector.range + .5), 0, 1) * projector.power * projector.link / 100 : 0;
+      const projected = visible && projector.online ? Mechanics.spotlight(angle, distance, projector) * this.steadiness(projector) * projector.power * projector.link / 100 : 0;
       return { portable, projector: projected, total: clamp(portable + projected, 0, 1.5), visible };
+    }
+
+    steadiness(projector) {
+      return Mechanics.steadiness(projector.link, this.elapsed, this.profile.options?.reduceFlashes === true);
     }
 
     update(dt) {
@@ -1157,7 +397,14 @@
         strafe /= magnitude;
       }
       this.player.a += this.input.turn * this.profile.options.sensitivity + (gamepad.turn + keyboardTurn) * dt * 2.2 * this.profile.options.sensitivity;
-      const speed = 2.08 * (running ? 1.58 : 1) * dt;
+      const look = finite(this.input.look, 0) + finite(gamepad.look, 0) * dt * 1.6;
+      this.pitch = clamp(finite(this.pitch, 0) + look * this.profile.options.sensitivity, -.6, .75);
+      // Sans souris, le regard revient à l'horizon pendant la marche.
+      if (!look && magnitude > .08 && this.input.lastDevice !== 'mouse') this.pitch *= Math.exp(-dt * 1.4);
+      // Traverser un bassin raccourcit le chemin, mais ralentit et s'entend de plus loin.
+      const wading = this.inWater(this.player.x, this.player.y);
+      this.wade = finite(this.wade, 0) + ((wading ? 1 : 0) - finite(this.wade, 0)) * Math.min(1, dt * 6);
+      const speed = 2.08 * (running ? 1.58 : 1) * (wading ? .8 : 1) * dt;
       if (magnitude > .08) {
         this.movePlayer(
           this.player.x + (Math.cos(this.player.a) * forward + Math.cos(this.player.a + Math.PI / 2) * strafe) * speed,
@@ -1165,8 +412,8 @@
         );
         this.stepClock -= dt;
         if (this.stepClock <= 0) {
-          this.audio.step(running);
-          this.emitNoise(running ? 6.2 : 2.5, running ? 1.1 : .45);
+          this.audio.step(running, wading);
+          this.emitNoise((running ? 6.2 : 2.5) * (wading ? 1.4 : 1), running ? 1.1 : .45);
           this.stepClock = running ? .31 : .56;
         }
       }
@@ -1176,7 +423,7 @@
       if (this.input.take(...actionCodes(this.profile, 'signal'))) this.signalAziz();
       if (this.input.take(...actionCodes(this.profile, 'flash'))) this.flash();
       if (this.input.take(...actionCodes(this.profile, 'lamp'))) {
-        if (this.player.battery <= 0) this.say('La lampe n’a plus d’huile.', 1.6);
+        if (this.player.battery <= 0) this.say(Texts.laLampePlusHuile, 1.6);
         else {
           this.player.lampOn = !this.player.lampOn;
           this.audio.tone(118, .08, 'square', .045);
@@ -1188,23 +435,29 @@
       const difficulty = Data.DIFFICULTIES[this.profile.difficulty];
       const projector = projectorState(this.aziz);
       const wakeDrain = (.43 + this.chapterIndex * .075) * difficulty.wake * Mechanics.PROJECTOR_MODES[this.aziz.mode].wakeCost;
-      this.aziz.wake = clamp(this.aziz.wake - dt * wakeDrain, 0, 100);
+      // Aziz ne fatigue pas avant d'avoir montré ce que coûte la lumière.
+      if (!this.introStep() || this.objectiveCount) this.aziz.wake = clamp(this.aziz.wake - dt * wakeDrain, 0, 100);
       if (this.player.lampOn) {
-        this.player.battery = clamp(this.player.battery - dt * .44 * difficulty.battery, 0, 100);
+        this.player.battery = clamp(this.player.battery - dt * .36 * difficulty.battery, 0, 100);
         if (this.player.battery <= 0) this.player.lampOn = false;
       }
-      if (this.aziz.wake <= 0) {
+      this.updateNod(dt, difficulty);
+      if (this.aziz.wake <= 0 || this.aziz.asleep) {
         this.aziz.corruption = clamp(this.aziz.corruption + dt * 1.12, 0, 100);
         this.aziz.sync = clamp(this.aziz.sync - dt * .7, 0, 100);
       } else if (projector.link < 22) this.aziz.corruption = clamp(this.aziz.corruption + dt * .08, 0, 100);
 
+      this.updateBeam(dt);
+      this.updateWell();
+      this.explore();
       this.updateEnemies(dt, difficulty);
       if (this.mode !== 'playing') return;
       this.updateDirector(dt, difficulty);
       this.checkExit();
       if (this.mode !== 'playing') return;
       this.updateHud();
-      this.audio.update(this.elapsed, this.director.pressure, this.aziz.wake, this.aziz.corruption);
+      this.audio.update(this.elapsed, this.director.pressure, this.aziz.wake, this.aziz.corruption, this.nod.state);
+      this.updateWeatherAudio();
       this.saveClock += dt;
       if (this.saveClock >= 18) {
         this.save(true);
@@ -1217,6 +470,20 @@
       if (this.voiceFallbackTimer > 0) {
         this.voiceFallbackTimer -= dt;
         if (this.voiceFallbackTimer <= 0) $('#voice-fallback').classList.remove('visible');
+      }
+    }
+
+    // Vent, pluie et tonnerre s'entendent surtout près des brèches. Ambiance seule : aucune menace ne les entend.
+    updateWeatherAudio() {
+      if (!this.roof || !this.audio.setWeather) return;
+      const sealed = this.level.finale && !this.objectiveComplete;
+      const distance = Math.min(...this.roof.holes.map(hole => Math.hypot(hole.x - this.player.x, hole.y - this.player.y)));
+      const exposure = sealed ? .06 : clamp(1.15 - distance / 5, .16, 1);
+      this.audio.setWeather(Atmosphere.weatherAt(this.chapterIndex, this.elapsed), exposure);
+      const strike = Atmosphere.lightningAt(this.chapterIndex, this.elapsed);
+      if (strike.id !== this.lastThunder && this.elapsed >= strike.thunder && this.elapsed < strike.thunder + 1) {
+        this.lastThunder = strike.id;
+        this.audio.thunder(exposure / (.6 + strike.distance));
       }
     }
 
@@ -1246,7 +513,7 @@
     interact() {
       const object = this.nearestObject();
       if (!object) {
-        this.say('Rien ne répond.', 1.2);
+        this.say(Texts.rienNeRepond, 1.2);
         return;
       }
       this.audio.tone(326, .12, 'triangle', .07);
@@ -1259,47 +526,47 @@
         this.completedIds.add(object.id);
         this.profile.archives = [...new Set([...this.profile.archives, object.archive.id])];
         this.storage.saveProfile(this.profile);
-        this.say(`ARCHIVE — ${object.archive.title}: ${object.archive.text}`, 7, true);
+        this.say(Texts.archive(object.archive.title, object.archive.text), 7, true);
         this.unlock('archiviste', this.profile.archives.length === 18);
         this.director.grace = Math.max(this.director.grace, 5);
       } else if (object.type === 'oil') {
-        if (this.player.battery >= 100) { this.say('La réserve d’huile est pleine. Le bidon reste ici.', 2); return; }
+        if (this.player.battery >= 100) { this.say(Texts.laReserveHuileEstPleine, 2); return; }
         object.done = true;
         this.completedIds.add(object.id);
         const gain = 34 * Data.DIFFICULTIES[this.profile.difficulty].resourceGain;
         this.player.battery = clamp(this.player.battery + gain, 0, 100);
-        this.say(`Huile récupérée · lampe ${Math.ceil(this.player.battery)}%`, 1.8);
+        this.say(Texts.huileRecupereeLampe(Math.ceil(this.player.battery)), 1.8);
       } else if (object.type === 'flash') {
-        if (this.player.flashes >= 6) { this.say('Vous portez déjà six plaques. Celle-ci reste ici.', 2); return; }
+        if (this.player.flashes >= 6) { this.say(Texts.vousPortezDejaSixPlaques, 2); return; }
         object.done = true;
         this.completedIds.add(object.id);
         const recovered = Math.random() <= Data.DIFFICULTIES[this.profile.difficulty].resourceGain;
         if (recovered) this.player.flashes = Math.min(6, this.player.flashes + 1);
-        this.say(recovered ? 'Plaque de magnésium récupérée.' : 'Plaque humide · aucune charge exploitable.', 1.8);
+        this.say(recovered ? Texts.plaqueDeMagnesiumRecuperee : Texts.plaqueHumideAucuneChargeExploitable, 1.8);
       } else if (object.type === 'bell') {
         if (object.used) {
-          this.say('La cloche est fendue. Elle ne sonnera plus.', 1.8);
+          this.say(Texts.laClocheEstFendueElle, 1.8);
           return;
         }
         object.used = true;
         object.done = true;
         this.completedIds.add(object.id);
-        this.aziz.wake = clamp(this.aziz.wake + 24, 0, 100);
+        this.rouseAziz(24, '', this.aziz.asleep === true);
         this.aziz.sync = clamp(this.aziz.sync + 7, 0, 100);
         this.stats.revives++;
         this.unlock('veille', this.stats.revives >= 3);
-        this.say('La cloche solaire ramène Aziz à la manivelle.', 2.8, true);
+        this.say(Texts.laClocheSolaireRameneAziz, 2.8, true);
         this.audio.tone(654, .8, 'sine', .17);
         this.emitNoise(8.5, 1.5);
       } else if (object.type === 'inscription') {
         object.done = true;
         this.completedIds.add(object.id);
         this.recordDiscovery(object);
-        this.say(`RELEVÉ DE TERRAIN — « ${object.text} »`, 5, true);
+        this.say(Texts.releveDeTerrain(object.text), 5, true);
       } else if (object.type === 'door') {
         if (!this.objectiveComplete) {
           const hint = Data.DIFFICULTIES[this.profile.difficulty].hints ? ` ${this.level.hint}` : '';
-          this.say(`Le seuil reste scellé.${hint}`, 3.2);
+          this.say(Texts.leSeuilResteScelle(hint), 3.2);
           return;
         }
         if (!object.used) {
@@ -1310,32 +577,40 @@
           this.player.calm = clamp(this.player.calm + 35, 0, 100);
           this.checkpoint = this.snapshot();
           this.save(true);
-          this.say('Seuil sécurisé · nouveau point de contrôle.', 2.6);
+          this.say(Texts.seuilSecuriseNouveauPointDe, 2.6);
           this.director.grace = 12;
-        } else this.say('Le seuil tient encore.', 1.5);
+        } else this.say(Texts.leSeuilTientEncore, 1.5);
       }
       this.save(true);
     }
 
     handleObjective(object) {
       if (object.done) return;
+      if (this.aziz.asleep) {
+        this.say(Texts.azizDortAucunFaisceauAppelez(actionLabel(this.profile, this.input.lastDevice, 'call')), 2.6);
+        return;
+      }
       const access = canOperateObjective(this.level.kind, this.aziz);
       if (this.level.mechanic === 'align' && access.projector.id === 'sweep' && access.projector.online && access.projector.link >= access.rule.minLink) {
         object.revealed = true;
         this.recordDiscovery(object);
-        this.say(`${object.label}: la poussière désigne ${ORIENTATIONS[object.targetOrientation]}. Passez en Focalisé.`, 3.2, true);
+        this.say(Texts.laPoussiereDesignePassezEn(object.label, ORIENTATIONS[object.targetOrientation]), 3.2, true);
         this.save(true);
         return;
       }
+      if (this.beam?.target && this.beam.target !== object.id) {
+        this.say(Texts.leRayonAzizArrivePas, 2.8);
+        return;
+      }
       if (!access.ok) {
-        const mode = access.rule.mode === 'focus' ? 'Focalisé' : 'Balayage';
-        this.say(`Lien insuffisant: demandez à Aziz le mode ${mode} (${actionLabel(this.profile, this.input.lastDevice, 'signal')}).`, 3);
+        const mode = access.rule.mode === 'focus' ? Texts.focalise : Texts.balayage;
+        this.say(Texts.lienInsuffisantDemandezAzizLe(mode, actionLabel(this.profile, this.input.lastDevice, 'signal')), 3);
         return;
       }
       if (this.level.mechanic === 'channel') {
         object.progress = 0;
         this.ritual = { id: object.id, duration: access.rule.duration, remaining: access.rule.duration };
-        this.say('Maintenez la position. Aziz concentre le projecteur…', 2.4);
+        this.say(Texts.maintenezLaPositionAzizConcentre, 2.4);
         return;
       }
       if (this.level.mechanic === 'align') {
@@ -1343,32 +618,36 @@
           this.chapterStats.mirrorErrors++;
           this.stats.puzzleErrors++;
         }
+        // Le cuivre pivote : le rayon balaie la salle avant de se poser, et brûle ce qu'il croise.
+        if (!this.profile.options?.reduceMotion) this.beam.swing = { object, from: object.orientation, clock: 0 };
         object.orientation = (object.orientation + 1) % 4;
         object.attempts = (object.attempts || 0) + 1;
-        if (object.orientation === object.targetOrientation) this.completeObjective(object, `${object.label} aligné sur ${ORIENTATIONS[object.orientation]}`);
+        if (object.orientation === object.targetOrientation) this.completeObjective(object, Texts.aligneSur(object.label, ORIENTATIONS[object.orientation]));
         else {
-          this.say(`${object.label}: ${ORIENTATIONS[object.orientation]}. Le cuivre reste froid.`, 2);
+          const found = this.strayFind(object, object.orientation);
+          if (found.eye) { object.revealed = true; this.recordDiscovery(object); }
+          this.say(Texts.rayonVers(TOWARD[object.orientation], found.text), 3.2, true);
           this.save(true);
         }
         return;
       }
       if (this.level.mechanic === 'sequence') {
         const expected = this.level.sequence[this.objectiveCount];
-        if (object.sequenceSlot === expected) this.completeObjective(object, `${object.label} répond dans le bon rythme`);
+        if (object.sequenceSlot === expected) this.completeObjective(object, Texts.repondDansLeBonRythme(object.label));
         else this.resetSequence(object);
         return;
       }
       if (this.level.mechanic === 'response') {
         if (this.callCooldown > 0) {
-          this.say(`Aziz reprend son souffle · ${this.callCooldown.toFixed(1)} s avant de révéler le souvenir.`, 2);
+          this.say(Texts.azizReprendSonSouffleAvant(this.callCooldown.toFixed(1)), 2);
           return;
         }
         if (!this.isMemoryAnchored(object)) {
-          this.say('Rapprochez-vous et gardez le souvenir dans le faisceau Balayage.', 2.8, true);
+          this.say(Texts.rapprochezVousEtGardezLe, 2.8, true);
           return;
         }
         this.challenge = { type: 'memory', objectId: object.id, remaining: 5 };
-        this.say(`${object.label} apparaît. Gardez le faisceau sur lui et appelez Aziz [${actionLabel(this.profile, this.input.lastDevice, 'call')}].`, 4, true);
+        this.say(Texts.apparaitGardezLeFaisceauSur(object.label, actionLabel(this.profile, this.input.lastDevice, 'call')), 4, true);
       }
     }
 
@@ -1384,11 +663,17 @@
       if (this.recordCampaignEvent('objectives', object.id)) this.aziz.sync = clamp(this.aziz.sync + 4, 0, 100);
       this.director.grace = Math.max(this.director.grace, 4.5);
       this.director.surge = Math.max(0, this.director.surge - .18);
-      this.say(`${message} · ${this.objectiveCount}/${this.level.target}`, 2.4);
-      if (this.objectiveComplete) {
-        this.say(this.level.finale ? 'Les quatre contre-jours convergent. Le Pharaon peut être banni.' : 'Le passage final répond à la lumière.', 4, true);
-        this.checkpoint = this.snapshot();
+      const veiled = this.level.gates?.some(gate => gate.openedAt === undefined && this.beam?.legs[this.beam.chain.indexOf(object.id) + 1]?.some((point, index, leg) => index && Mechanics.segmentDistance(gate.x, gate.y, leg[index - 1], point) < .3));
+      this.say(`${message} · ${this.objectiveCount}/${this.level.target}${veiled ? Texts.uneHerseOmbreCede : ''}${object.reply && this.objectiveComplete ? Texts.lePassageEstOuvert : ''}`, Math.max(2.4, message.length / 17));
+      if (this.beam) this.audio.tone(392 + this.objectiveCount * 49, .9, 'sine', .12);
+      // Le dernier souvenir garde son texte : l'annonce de sortie s'y ajoute.
+      if (this.objectiveComplete && !object.reply) {
+        this.say(this.level.finale ? Texts.lesQuatreContreJoursConvergent : Texts.leRayonAtteintLaPorte, 4, true);
       }
+      // Chaque contre-jour fait vaciller le souverain, où qu'il soit.
+      if (this.level.finale) for (const enemy of this.level.enemies) if (enemy.type === 'pharaoh' && enemy.alive) enemy.stun = Math.max(enemy.stun || 0, 2.5);
+      // Chaque mécanisme éclairé devient un point de reprise.
+      this.checkpoint = this.snapshot();
       this.save(true);
     }
 
@@ -1406,7 +691,7 @@
       this.objectiveComplete = false;
       this.emitNoise(11, 1.6, object.x, object.y);
       this.audio.noise(.42, .2);
-      this.say('Mauvais ordre. Le temple efface la séquence.', 3, true);
+      this.say(Texts.mauvaisOrdreLeTempleEfface, 3, true);
       this.save(true);
     }
 
@@ -1423,18 +708,18 @@
         if (object) object.progress = 0;
         this.ritual = null;
         meter.classList.remove('visible');
-        this.say('Le faisceau s’est rompu. Reprenez la position.', 2);
+        this.say(Texts.leFaisceauEstRompuReprenez, 2);
         return;
       }
       object.progress = clamp((object.progress || 0) + dt / this.ritual.duration, 0, 1);
       this.ritual.remaining = Math.max(0, this.ritual.remaining - dt);
       $('#ritual-meter').value = object.progress * 100;
-      $('#ritual-label').textContent = `FOCALISATION ${Math.ceil(object.progress * 100)}%`;
+      $('#ritual-label').textContent = Texts.focalisation(Math.ceil(object.progress * 100));
       meter.classList.add('visible');
       if (object.progress >= 1) {
         this.ritual = null;
         meter.classList.remove('visible');
-        this.completeObjective(object, `${object.label} chargé par Aziz`);
+        this.completeObjective(object, Texts.chargeParAziz(object.label));
       }
     }
 
@@ -1453,7 +738,7 @@
       if (!this.challenge) return;
       if (this.challenge.type === 'memory' && !this.isMemoryAnchored(this.level.objects.find(item => item.id === this.challenge.objectId))) {
         this.challenge = null;
-        this.say('Le souvenir a quitté le faisceau. Rapprochez-vous pour le révéler à nouveau.', 3, true);
+        this.say(Texts.leSouvenirQuitteLeFaisceau, 3, true);
         return;
       }
       this.challenge.remaining -= dt;
@@ -1461,17 +746,203 @@
       if (this.challenge.type === 'memory') {
         this.aziz.trust = clamp(this.aziz.trust - 3, 0, 100);
         this.aziz.corruption = clamp(this.aziz.corruption + 4, 0, 100);
-        this.say('Le souvenir se referme avec une voix qui n’est pas la sienne.', 3, true);
+        this.say(Texts.leSouvenirSeRefermeAvec, 3, true);
       } else {
-        this.say('Vous gardez le silence. La fausse voix s’éteint sans réponse.', 3, true);
+        this.say(Texts.vousGardezLeSilenceLa, 3, true);
       }
       this.challenge = null;
+    }
+
+    // Ce qu'un mauvais reflet touche vraiment : une menace, un objet, une herse, sinon l'œil gravé du mur.
+    strayFind(mirror, heading) {
+      const { points, gate } = Mechanics.strayBeam(this.level, this.beam.relays, mirror, heading);
+      const path = [mirror, ...points], touched = item => path.some((point, index) => index && Mechanics.segmentDistance(item.x, item.y, path[index - 1], point) < .6);
+      const enemy = this.level.enemies.find(item => item.alive && touched(item));
+      if (enemy) return { enemy, text: Texts.ilBrule(Data.THREATS[enemy.type].name) };
+      const object = this.level.objects.find(item => item !== mirror && !item.done && touched(item));
+      if (object) return { text: Texts.ilEclairePuisSePerd(object.label) };
+      if (gate) return { text: Texts.uneHerseOmbreArreteIl };
+      return { eye: true, text: Texts.surLeMurUnOeil(TOWARD[mirror.targetOrientation]) };
+    }
+
+    // Près d'un conduit, on entend sa pierre ; près de la margelle, on lit l'ordre des anneaux.
+    updateWell() {
+      if (!this.level.conduits?.length) return;
+      const { x, y } = this.player, well = this.level.decor.find(item => item.type === 'well');
+      if (well && !this.wellRead && !this.challenge && Math.hypot(well.x - x, well.y - y) < 2.7) {
+        this.wellRead = true;
+        this.say(Texts.lePuitsTroisBouchesDe, 6.5, true);
+      }
+      if (this.elapsed < finite(this.nextVoice, 0)) return;
+      const heard = this.conduitNear(3);
+      if (!heard) return;
+      this.nextVoice = this.elapsed + 4.2;
+      const stone = this.level.objects.find(object => object.id === heard.id);
+      this.audio.tone(CONDUITS[heard.slot].tone, CONDUITS[heard.slot].length, CONDUITS[heard.slot].wave, .06 * (1 - heard.gap / 3), Math.sin(angleDelta(this.player.a, Math.atan2(stone.y - y, stone.x - x))));
+    }
+
+    conduitNear(reach) {
+      const { x, y } = this.player;
+      return (this.level.conduits || []).map(({ id, slot, points }) => ({ id, slot, gap: Math.min(...points.slice(1).map((point, index) => Mechanics.segmentDistance(x, y, points[index], point))) }))
+        .filter(item => item.gap < reach).sort((a, b) => a.gap - b.gap)[0];
+    }
+
+    // Segments éclairés du rayon. Il court depuis la voûte : après un réveil, il retraverse tout le temple.
+    updateBeam(dt) {
+      const beam = this.beam;
+      if (!beam) return;
+      const chain = beam.chain.map(id => this.level.objects.find(object => object.id === id));
+      const done = chain.findIndex(object => !object.done), stage = done < 0 ? chain.length : done;
+      // Les suites sonores et rituelles ne se laissent pas deviner : leur rayon s'arrête au dernier mécanisme juste.
+      const hidden = this.level.mechanic === 'sequence' && stage < chain.length;
+      beam.target = hidden ? null : chain[stage]?.id || 'exit';
+      const swing = beam.swing;
+      if (swing && (swing.clock += dt / .45) >= 1) beam.swing = null;
+      const turned = beam.swing ? chain.indexOf(swing.object) : stage;
+      const nodes = [], legs = beam.legs.slice(0, turned + (hidden ? 0 : 1));
+      legs.forEach((leg, index) => {
+        nodes.push(...(index ? leg.slice(1) : leg).map(point => ({ ...point, z: .8 })));
+        const object = chain[index];
+        if (object) nodes.push({ x: object.x, y: object.y, z: Visuals.propMetrics(object.type).height * .72 }, { x: object.x, y: object.y, z: .8 });
+      });
+      if (hidden && !stage) nodes.push({ ...beam.legs[0][0], z: .8 });
+      if (nodes.length) nodes.unshift({ x: nodes[0].x, y: nodes[0].y, z: 1.55 });
+      const mirror = this.level.mechanic === 'align' && chain[turned], reached = nodes.length;
+      if (mirror && beam.swing) {
+        const angle = (swing.from + swing.clock - 1) * Math.PI / 2, dx = Math.cos(angle), dy = Math.sin(angle);
+        let reach = 0;
+        while (reach < 24 && !this.wall(mirror.x + dx * (reach + .1), mirror.y + dy * (reach + .1))) reach += .1;
+        nodes.push({ x: mirror.x + dx * reach, y: mirror.y + dy * reach, z: .8 });
+      } else if (mirror) nodes.push(...Mechanics.strayBeam(this.level, beam.relays, mirror, mirror.orientation || 0).points.map(point => ({ ...point, z: .8 })));
+      beam.impact = mirror && !beam.swing ? nodes.at(-1) : null;
+      const online = projectorState(this.aziz).online;
+      let total = 0;
+      const segments = nodes.slice(1).map((to, index) => {
+        const from = nodes[index], length = Math.hypot(to.x - from.x, to.y - from.y, to.z - from.z), begin = total;
+        total += length;
+        return { from, to, length, begin };
+      });
+      // Pendant la rotation, le reflet garde sa portée ; ensuite il repart du miroir.
+      if (beam.swing) { beam.front = Math.max(beam.front, total); swing.base = segments[reached - 1].begin; } else if (swing) beam.front = finite(swing.base, beam.front);
+      beam.front = !online ? 0 : this.profile.options?.reduceMotion || beam.front === Infinity && !dt ? total : Math.min(total, beam.front + dt * 18);
+      beam.segments = segments.filter(segment => segment.length > .01 && segment.begin < beam.front).map(({ from, to, length, begin }) => {
+        const part = Math.min(1, (beam.front - begin) / length);
+        return { from, to: { x: from.x + (to.x - from.x) * part, y: from.y + (to.y - from.y) * part, z: from.z + (to.z - from.z) * part } };
+      });
+      if (beam.front < total) beam.impact = null;
+      this.openGates(!dt);
+      this.aziz.inRay = this.inRay(this.player.x, this.player.y, .6);
+    }
+
+    // Le rayon traverse une herse : le passage s'ouvre pour de bon.
+    openGates(silent) {
+      for (const gate of this.level.gates || []) {
+        if (gate.openedAt !== undefined || !this.inRay(gate.x, gate.y, .3)) continue;
+        gate.openedAt = silent ? -9 : this.elapsed;
+        this.level.grid[Math.floor(gate.y)][Math.floor(gate.x)] = 0;
+        this.exploredFrom = null;
+        if (silent) continue;
+        this.audio.noise(.7, .12, 0, 'effects');
+        this.audio.tone(196, 1.1, 'sine', .09);
+      }
+    }
+
+    // Relevé : cases vues de près par le joueur ou touchées par le rayon.
+    explore() {
+      this.explored ||= new Set();
+      const { w, h, grid } = this.level, from = Math.floor(this.player.y) * w + Math.floor(this.player.x);
+      const lit = `${this.beam?.target}:${this.beam?.segments.length}`;
+      const reveal = (px, py, radius) => {
+        for (let y = Math.max(0, Math.floor(py - radius)); y <= Math.min(h - 1, py + radius); y++) for (let x = Math.max(0, Math.floor(px - radius)); x <= Math.min(w - 1, px + radius); x++) {
+          if (grid[y][x] === 0 && !this.explored.has(y * w + x) && Math.hypot(x + .5 - px, y + .5 - py) <= radius && this.hasLineOfSight(px, py, x + .5, y + .5)) this.explored.add(y * w + x);
+        }
+      };
+      if (from !== this.exploredFrom) reveal(this.player.x, this.player.y, 3.6);
+      if (lit !== this.exploredLit || this.exploredFrom === null) for (const { from: a, to: b } of this.beam?.segments || []) {
+        const length = Math.hypot(b.x - a.x, b.y - a.y);
+        for (let at = 0; at <= length; at++) reveal(a.x + (b.x - a.x) * at / (length || 1), a.y + (b.y - a.y) * at / (length || 1), 1.6);
+      }
+      this.exploredFrom = from;
+      this.exploredLit = lit;
+    }
+
+    // Première rencontre : la règle se lit avant de se subir.
+    noteThreat(type) {
+      const id = `threat:${type}`;
+      this.profile.notebook ||= [];
+      if (this.profile.notebook.includes(id)) return;
+      this.profile.notebook.push(id);
+      this.storage.saveProfile(this.profile);
+      const { name, lesson } = Data.THREATS[type];
+      if (!this.challenge) this.say(Data.DIFFICULTIES[this.profile.difficulty].hints ? `${name} — ${lesson}` : Texts.consigneAuJournal(name), 5, true);
+    }
+
+    bearing(enemy) {
+      const relative = angleDelta(this.player.a, Math.atan2(enemy.y - this.player.y, enemy.x - this.player.x));
+      return Math.abs(relative) > 2.45 ? Texts.derriere : relative < -.4 ? Texts.gauche : relative > .4 ? Texts.droite : Texts.devant;
+    }
+
+    beamByDistance() {
+      const gap = ({ from, to }) => Mechanics.segmentDistance(this.player.x, this.player.y, from, to);
+      return [...(this.beam?.segments || [])].sort((a, b) => gap(a) - gap(b));
+    }
+
+    inRay(x, y, radius) {
+      return Boolean(this.beam?.segments.some(({ from, to }) => Mechanics.segmentDistance(x, y, from, to) < radius));
+    }
+
+    // Veille → assoupissement (le faisceau vacille) → sommeil (noir complet) → sursaut.
+    updateNod(dt, difficulty) {
+      const nod = this.nod, aziz = this.aziz;
+      nod.time += dt;
+      nod.burst = Math.max(0, nod.burst - dt / 1.3);
+      if (nod.state === 'awake') {
+        aziz.dim = 1 + nod.burst * (this.profile.options.reduceFlashes ? .25 : .8);
+        // Premier contact : Aziz fait respirer le rayon pour montrer le chemin.
+        if (['move', 'follow'].includes(this.introStep())) aziz.dim += (this.profile.options.reduceFlashes ? .12 : .45) * Math.max(0, Math.sin(this.elapsed * 2.1));
+        // Le tout premier assoupissement vient tôt : c'est lui qui apprend la règle.
+        const lesson = this.introStep() === 'wake';
+        nod.clock += dt * Math.max(lesson ? .4 : 0, Mechanics.nodRate(aziz.wake) * difficulty.wake);
+        if (aziz.wake <= 0 || nod.clock >= 1 && !this.challenge && this.callCooldown <= 0) {
+          Object.assign(nod, { state: 'drowsy', time: 0, count: nod.count + 1 });
+          this.audio.tone(196, .5, 'triangle', .05, 0, 'ambience');
+        }
+      } else if (nod.state === 'drowsy') {
+        const span = clamp(3.2 / difficulty.wake, 2.5, 4.6), progress = nod.time / span;
+        aziz.dim = Math.max(.15, 1 - progress * .6 - .2 * (this.profile.options.reduceFlashes ? 0 : .5 + .5 * Math.sin(nod.time * 11)));
+        if (progress >= 1) {
+          Object.assign(nod, { state: 'asleep', time: 0 });
+          aziz.asleep = true;
+          this.audio.tone(92, .9, 'sawtooth', .07);
+          this.say(Texts.citation(Data.SLEEP.murmurs[this.chapterIndex]), 3.4, 'speech');
+        }
+      } else if (aziz.wake > 0 && nod.time >= 9 * difficulty.wake) {
+        // Il finit par se réveiller seul : aucune partie ne reste bloquée dans le noir.
+        aziz.trust = clamp(aziz.trust - 2, 0, 100);
+        this.rouseAziz(12, Texts.citation(Data.SLEEP.alone), false);
+      }
+    }
+
+    rouseAziz(wake, line, startled) {
+      Object.assign(this.nod, { state: 'awake', clock: 0, time: 0, burst: startled ? 1 : 0 });
+      this.aziz.asleep = false;
+      this.aziz.wake = clamp(this.aziz.wake + wake, 0, 100);
+      if (startled) {
+        // Le sursaut inonde la salle : ce qui rampait vers vous est figé en pleine lumière.
+        for (const enemy of this.level.enemies) {
+          if (!enemy.alive || Math.hypot(enemy.x - this.player.x, enemy.y - this.player.y) > 6.5 || !this.hasLineOfSight(this.player.x, this.player.y, enemy.x, enemy.y)) continue;
+          enemy.stun = Math.max(enemy.stun || 0, enemy.type === 'pharaoh' ? .8 : 1.8);
+          enemy.state = 'stunned';
+        }
+        this.audio.tone(330, .5, 'sine', .11);
+      }
+      if (line) this.say(line, 3.2, 'speech');
     }
 
     callAziz() {
       this.clearInactiveVeilChallenge();
       if (this.callCooldown > 0) {
-        this.say(`Aziz reprend son souffle · ${this.callCooldown.toFixed(1)} s`, 1.2);
+        this.say(Texts.azizReprendSonSouffle(this.callCooldown.toFixed(1)), 1.2);
         return;
       }
       this.callCooldown = 5.2;
@@ -1487,10 +958,12 @@
             this.aziz.trust = clamp(this.aziz.trust + 4.5, 0, 100);
             this.aziz.sync = clamp(this.aziz.sync + 8, 0, 100);
             this.aziz.wake = clamp(this.aziz.wake + 7, 0, 100);
+            this.aziz.corruption = clamp(this.aziz.corruption - 2, 0, 100);
           }
-          this.completeObjective(object, `Aziz reconnaît ${object.label.toLowerCase()}`);
-          this.audio.voice('Je me souviens. Ne laisse pas la lumière me prendre.');
-        } else this.say('Le souvenir a quitté le faisceau. Révélez-le à nouveau avant d’appeler.', 3, true);
+          if (this.nod.state !== 'awake') this.rouseAziz(0, '', true);
+          this.completeObjective(object, Texts.citationSignee(object.reply, object.text));
+          this.audio.voice(object.reply);
+        } else this.say(Texts.leSouvenirQuitteLeFaisceau2, 3, true);
         return;
       }
       if (this.challenge?.type === 'veil') {
@@ -1498,17 +971,33 @@
         this.aziz.trust = clamp(this.aziz.trust - 6, 0, 100);
         this.aziz.corruption = clamp(this.aziz.corruption + 6, 0, 100);
         this.director.surge = 1;
-        this.say('Vous avez répondu au faux Aziz. Le lien vacille.', 3, true);
+        this.say(Texts.vousAvezReponduAuFaux, 3, true);
         return;
       }
-      const wasFailing = this.aziz.wake < 28;
+      if (this.nod.state !== 'awake') {
+        const asleep = this.nod.state === 'asleep', lines = asleep ? Data.SLEEP.woken : Data.SLEEP.caught;
+        const reply = lines[(this.nod.count - 1) % lines.length];
+        // Le rattraper à temps resserre le lien ; le tirer du sommeil le sauve sans le rassurer.
+        this.aziz.trust = clamp(this.aziz.trust + Mechanics.trustGain(asleep ? .4 : 1.2, this.aziz.trust), 0, 100);
+        if (asleep) {
+          this.stats.revives++;
+          this.unlock('veille', this.stats.revives >= 3);
+        }
+        this.rouseAziz(asleep ? 24 : 16, Texts.azizLaLumiere(reply), asleep);
+        this.audio.voice(reply, this.aziz.corruption >= 60);
+        this.audio.noise(.18, .11);
+        return;
+      }
+      const cost = Mechanics.callCost(this.aziz.wake), rested = this.aziz.wake > 72;
       this.aziz.wake = clamp(this.aziz.wake + 14, 0, 100);
-      this.aziz.trust = clamp(this.aziz.trust + (wasFailing ? .9 : -.35), 0, 100);
+      this.aziz.trust = clamp(this.aziz.trust + cost, 0, 100);
       this.aziz.sync = clamp(this.aziz.sync - 1.5, 0, 100);
       const altered = this.aziz.corruption >= 60;
-      const line = altered ? '« Je suis là… ouvre le contre-jour. »' :
-        this.aziz.trust >= 68 ? '« Je te vois. Garde le rythme, je tiens la lumière. »' :
-        '« Je suis là… la manivelle résiste. »';
+      const line = altered ? Texts.jeSuisLaOuvreLe :
+        rested ? Texts.jeTiensLaisseMoiEcouter :
+        this.aziz.trust >= 68 ? Texts.jeTeVoisGardeLe :
+        Texts.jeSuisLaLaManivelle;
+      this.replyUntil = this.elapsed + 2.8;
       this.say(line, 2.8, 'speech');
       this.audio.voice(line.replace(/[«»]/g, ''), altered);
       this.audio.noise(.18, .11);
@@ -1519,7 +1008,7 @@
       if (this.signalCooldown > 0) {
         this.aziz.sync = clamp(this.aziz.sync - 3, 0, 100);
         this.aziz.trust = clamp(this.aziz.trust - .55, 0, 100);
-        this.say('Signal brouillé — laissez le silence revenir.', 1.5);
+        this.say(Texts.signalBrouilleLaissezLeSilence, 1.5);
         return;
       }
       this.signalCooldown = .72;
@@ -1540,13 +1029,17 @@
           this.aziz.trust = clamp(this.aziz.trust + 3, 0, 100);
           this.aziz.sync = clamp(this.aziz.sync + 9, 0, 100);
         }
-        this.say('Contre-signal reconnu. La fausse voix recule.', 2.8, true);
+        this.say(Texts.contreSignalReconnuLaFausse, 2.8, true);
         this.audio.tone(512, .28, 'sine', .12);
+        return;
+      }
+      if (this.aziz.asleep) {
+        this.say(Texts.leSignalSePerdPersonne, 2.4);
         return;
       }
       if (inRhythm) {
         this.aziz.sync = clamp(this.aziz.sync + 6.5, 0, 100);
-        this.aziz.trust = clamp(this.aziz.trust + .7, 0, 100);
+        this.aziz.trust = clamp(this.aziz.trust + Mechanics.trustGain(.7, this.aziz.trust), 0, 100);
       } else {
         this.aziz.sync = clamp(this.aziz.sync - 5, 0, 100);
         this.aziz.trust = clamp(this.aziz.trust - .8, 0, 100);
@@ -1555,11 +1048,11 @@
       const compromised = this.aziz.corruption > 66 && Math.random() < (this.aziz.corruption - 60) / 180;
       if (compromised) {
         this.aziz.sync = clamp(this.aziz.sync - 8, 0, 100);
-        this.say('Le projecteur répond avant Aziz. Quelque chose connaît le code.', 3, true);
+        this.say(Texts.leProjecteurRepondAvantAziz, 3, true);
       } else {
         this.aziz.mode = nextProjectorMode(this.aziz.mode);
         const mode = Mechanics.PROJECTOR_MODES[this.aziz.mode];
-        this.say(`Soleil — Silence — Soleil · projecteur: ${mode.label}`, 2.1);
+        this.say(Texts.soleilSilenceSoleilProjecteur(mode.label), 2.1);
       }
       this.unlock('premiere_lumiere', true);
       this.unlock('miroir', this.stats.signals >= 10);
@@ -1569,7 +1062,7 @@
 
     flash() {
       if (this.player.flashes <= 0) {
-        this.say('Plus de magnésium.', 1.5);
+        this.say(Texts.plusDeMagnesium, 1.5);
         return;
       }
       this.player.flashes--;
@@ -1578,10 +1071,13 @@
       this.flashTime = .24;
       this.audio.noise(.28, .28);
       this.emitNoise(13, 1.5);
+      // Tiré dans le rayon, l'éclair court jusqu'à son dernier mur ; Aziz le voit même quand il n'entend plus.
+      const surge = this.aziz.inRay === true && projectorState(this.aziz).online, dozing = this.nod.state !== 'awake';
+      if (surge) this.nod.burst = 1;
       for (const enemy of this.level.enemies) {
         if (!enemy.alive) continue;
         const distance = Math.hypot(enemy.x - this.player.x, enemy.y - this.player.y);
-        if (distance > 5.4 || !this.hasLineOfSight(this.player.x, this.player.y, enemy.x, enemy.y)) continue;
+        if ((distance > 5.4 || !this.hasLineOfSight(this.player.x, this.player.y, enemy.x, enemy.y)) && !(surge && this.inRay(enemy.x, enemy.y, .6))) continue;
         if (enemy.type === 'pharaoh' && !this.objectiveComplete) {
           enemy.stun = 1;
           continue;
@@ -1592,9 +1088,16 @@
         if (enemy.health <= 0) {
           enemy.health = 0;
           enemy.alive = false;
+          enemy.diedAt = this.elapsed;
         }
       }
-      this.say('FLASH AU MAGNÉSIUM', .8);
+      if (dozing) {
+        if (this.nod.state === 'asleep') {
+          this.stats.revives++;
+          this.unlock('veille', this.stats.revives >= 3);
+        }
+        this.rouseAziz(16, Texts.aiVuTonEclairJe, true);
+      } else this.say(surge ? Texts.flashDansLeRayonEclair : Texts.flashAuMagnesium2, surge ? 1.8 : .8);
     }
 
     enemyPathClear(fromX, fromY, toX, toY) {
@@ -1657,20 +1160,41 @@
         const lineOfSight = this.hasLineOfSight(enemy.x, enemy.y, this.player.x, this.player.y);
         const angle = Math.abs(angleDelta(this.player.a, Math.atan2(enemy.y - this.player.y, enemy.x - this.player.x)));
         const watched = lineOfSight && angle < .42;
-        const light = this.lightAt(enemy.x, enemy.y);
+        const light = this.lightAt(enemy.x, enemy.y), aimed = light.projector;
+        // Traverser le rayon brûle et retient, où que regarde le joueur.
+        if (this.beam && this.inRay(enemy.x, enemy.y, .5)) {
+          const beam = projectorState(this.aziz);
+          light.projector = Math.max(light.projector, .95 * this.steadiness(beam) * beam.link / 100 * finite(this.aziz.dim, 1));
+          light.total = Math.max(light.total, light.projector);
+        }
         const noiseHeard = this.noiseEvent && Math.hypot(enemy.x - this.noiseEvent.x, enemy.y - this.noiseEvent.y) <=
           this.noiseEvent.radius * (definition.hearing / 7);
+        if (lineOfSight && distance < 8 && angle < this.profile.options.fov * Math.PI / 360 && (light.total > .03 || distance < 3)) this.noteThreat(enemy.type);
         enemy.stun = Math.max(0, (enemy.stun || 0) - dt);
         enemy.memory = Math.max(0, (enemy.memory || 0) - dt);
 
-        const canBurn = enemy.type !== 'pharaoh' || this.objectiveComplete;
+        const pharaoh = enemy.type === 'pharaoh';
+        const canBurn = !pharaoh || this.objectiveComplete;
+        // L'ombre du Pharaon s'ouvre quand il traverse le rayon, manque son coup ou vacille.
+        // Le rayon ne l'ouvre qu'à la traversée : au-delà de 2,5 s il se referme, jusqu'à ce qu'il en sorte.
+        if (pharaoh) {
+          const crossing = this.inRay(enemy.x, enemy.y, .5);
+          enemy.burnt = clamp((enemy.burnt || 0) + (crossing ? dt : -dt), 0, 3.5);
+          enemy.exposed = canBurn && (enemy.rest > 0 || enemy.stun > 0 || crossing && enemy.burnt < 2.5);
+        }
         if (canBurn && light.projector > .04) {
-          enemy.health -= definition.light * light.projector * dt * .34;
-          if (light.projector > .24) enemy.stun = Math.max(enemy.stun, .07);
+          enemy.health -= definition.light * light.projector * dt * .34 * (!pharaoh ? 1 : enemy.rest > 0 || enemy.stun > 0 ? 3.2 : enemy.exposed ? 2 : .3);
+          if (light.projector > .24 && !pharaoh) enemy.stun = Math.max(enemy.stun, .07);
           if (enemy.health <= 0) {
             enemy.health = 0;
             enemy.alive = false;
-            if (enemy.type === 'pharaoh') this.say('Le Pharaon perd son ombre. Le passage est libre.', 4, true);
+            enemy.diedAt = this.elapsed;
+            // Défaite par le rayon de la salle, pas par le regard du joueur : c'est l'œuvre des miroirs.
+            if (!pharaoh && light.projector > aimed) {
+              this.stats.rayKills = finite(this.stats.rayKills, 0) + 1;
+              if (!this.challenge) this.say(Texts.leRayonDefait(definition.name), 2.6);
+            }
+            if (enemy.type === 'pharaoh') this.say(Texts.lePharaonPerdSonOmbre, 5, true);
             continue;
           }
         }
@@ -1680,8 +1204,8 @@
           if (distance < 3.4 && lineOfSight && !this.challenge && enemy.mimicCooldown <= 0 && enemy.stun <= 0) {
             enemy.mimicCooldown = 18;
             this.challenge = { type: 'veil', enemyId: enemy.id, remaining: 4.2 };
-            this.say(`« Je suis là. Éteins la lampe. » — Gardez le silence ou transmettez le contre-signal [${actionLabel(this.profile, this.input.lastDevice, 'signal')}].`, 4.2, true);
-            this.audio.voice('Je suis là. Éteins la lampe.', true);
+            this.say(Texts.voixJeSuisLaEteins(this.bearing(enemy), actionLabel(this.profile, this.input.lastDevice, 'signal')), 4.2, true);
+            this.audio.voice(Texts.jeSuisLaEteinsLa, true);
           }
         }
 
@@ -1734,30 +1258,104 @@
         }
 
         if (noiseHeard && enemy.type !== 'jackal') chase = true;
-        if (chase && shouldMove) {
+        // Aziz dort, le temple s'éveille : dans le noir, tout converge vers vous.
+        if (this.aziz.asleep && distance < 14 && !fleeing) chase = true;
+        // Avant le premier sceau, rien n'attaque : la lumière s'apprend d'abord.
+        if (['move', 'follow', 'aim', 'focus', 'charge'].includes(this.introStep())) chase = false;
+        if (this.updateStrike(enemy, dt, distance, lineOfSight, shouldMove && !fleeing, chase, difficulty)) {
+          if (this.mode !== 'playing') return;
+        } else if (chase && shouldMove) {
           enemy.state = lineOfSight ? 'chase' : 'investigate';
           const targetDistance = Math.hypot(targetX - enemy.x, targetY - enemy.y);
-          const pressureBoost = .86 + this.director.pressure * .3;
-          this.moveEnemy(enemy, targetX, targetY, targetDistance, definition.speed * difficulty.enemySpeed * pressureBoost * dt, !fleeing);
+          const pressureBoost = .86 + this.director.pressure * .3 + (this.aziz.asleep ? .15 : 0);
+          this.moveEnemy(enemy, targetX, targetY, targetDistance, definition.speed * (pharaoh && this.objectiveComplete ? 1.25 + .2 * (enemy.eclipses || 0) : 1) * difficulty.enemySpeed * pressureBoost * dt, !fleeing);
         } else if (enemy.stun > 0) enemy.state = 'stunned';
         else enemy.state = 'dormant';
 
         const perceived = lineOfSight ? clamp(1 - distance / 7, 0, 1) : clamp(1 - distance / 2.5, 0, .35);
         this.danger = Math.max(this.danger, perceived);
-        if (distance < .52 && lineOfSight && enemy.stun <= 0 && this.hitClock <= 0) {
-          this.player.health = clamp(this.player.health - definition.damage * difficulty.damage, 0, 100);
-          this.player.calm = clamp(this.player.calm - 28, 0, 100);
-          this.stats.hits++;
-          this.chapterStats.hits++;
-          this.hitClock = .82;
-          this.director.grace = 4.5;
-          this.director.surge = .4;
-          this.audio.noise(.22, .2);
-          this.say(`${definition.name} vous atteint.`, 1.4);
-          this.unlock('survivant', this.player.health > 0 && this.player.health < 10);
-          if (this.player.health <= 0) this.gameOver();
-        }
       }
+    }
+
+    // Aucun coup ne part sans geste : la menace s'arme, frappe, puis reste à découvert.
+    updateStrike(enemy, dt, distance, lineOfSight, free, chase, difficulty) {
+      const definition = Data.THREATS[enemy.type], { wind, from, reach, rest } = definition.strike;
+      if (!free || enemy.stun > 0) {
+        // La lumière, le regard ou l'éclair interrompent le geste.
+        enemy.wind = enemy.cast = 0;
+        enemy.rest = Math.max(0, (enemy.rest || 0) - dt);
+        return false;
+      }
+      if (enemy.rest > 0) {
+        enemy.rest -= dt;
+        enemy.state = 'spent';
+        return true;
+      }
+      if (enemy.cast > 0) {
+        enemy.state = 'cast';
+        // Une seconde de faisceau Focalisé suffit à briser le geste.
+        if (this.aziz.mode === 'focus' && this.lightAt(enemy.x, enemy.y).projector > .2) enemy.broken = (enemy.broken || 0) + dt;
+        if (enemy.broken > 1) {
+          enemy.cast = 0;
+          enemy.stun = 1.6;
+          this.say(Texts.leFaisceauBriseEclipseLe, 3, true);
+          return true;
+        }
+        enemy.cast -= dt;
+        if (enemy.cast <= 0 && this.nod.state === 'awake') {
+          this.aziz.wake = Math.min(this.aziz.wake, 18);
+          this.nod.clock = 1;
+          this.callCooldown = 0;
+          this.say(Texts.lePharaonCouvreLeSoleil(actionLabel(this.profile, this.input.lastDevice, 'call')), 4, true);
+        }
+        return true;
+      }
+      if (enemy.wind > 0) {
+        enemy.state = 'strike';
+        enemy.wind -= dt;
+        if (enemy.wind > 0) return true;
+        enemy.wind = 0;
+        enemy.rest = rest;
+        if (distance < reach && lineOfSight && this.hitClock <= 0) this.strikePlayer(enemy, definition, difficulty);
+        else if (enemy.type === 'pharaoh' && this.objectiveComplete) this.say(Texts.coupManqueSonOmbreEst, 2.2, true);
+        return true;
+      }
+      // Deux fois, à un puis deux tiers de sa force perdue, il tente d'endormir Aziz.
+      if (enemy.type === 'pharaoh' && this.objectiveComplete && (enemy.eclipses || 0) < 2 && enemy.health < definition.health * (enemy.eclipses ? .34 : .67)) {
+        enemy.eclipses = (enemy.eclipses || 0) + 1;
+        enemy.cast = 2.4;
+        enemy.broken = 0;
+        enemy.state = 'cast';
+        this.audio.tone(49, 2.2, 'sawtooth', .09);
+        this.say(Texts.lePharaonLeveLesBras, 2.4, true);
+        return true;
+      }
+      if (!chase || distance >= from || !lineOfSight || this.hitClock > 0) return false;
+      enemy.wind = wind;
+      enemy.state = 'strike';
+      const side = Math.sin(angleDelta(this.player.a, Math.atan2(enemy.y - this.player.y, enemy.x - this.player.x)));
+      this.audio.tone(enemy.type === 'pharaoh' ? 66 : 170, wind, 'sawtooth', .07, side, 'effects');
+      if (this.profile.options.directionCues) {
+        $('#threat-status').textContent = Texts.frappeReculez(definition.name, this.bearing(enemy));
+        $('#threat-status').classList.add('visible');
+        this.threatCueRemaining = wind;
+      }
+      return true;
+    }
+
+    strikePlayer(enemy, definition, difficulty) {
+      this.player.health = clamp(this.player.health - definition.damage * difficulty.damage * ((this.profile.notebook || []).includes(`threat:${enemy.type}`) ? 1 : .5), 0, 100);
+      this.player.calm = clamp(this.player.calm - 28, 0, 100);
+      this.stats.hits++;
+      this.chapterStats.hits++;
+      this.hitClock = .82;
+      this.director.grace = 4.5;
+      this.director.surge = .4;
+      this.audio.noise(.22, .2);
+      this.say(Texts.vousAtteint(definition.name), 1.4);
+      this.noteThreat(enemy.type);
+      this.unlock('survivant', this.player.health > 0 && this.player.health < 10);
+      if (this.player.health <= 0) this.gameOver();
     }
 
     updateThreatAudio(dt) {
@@ -1778,8 +1376,7 @@
         (.025 + (1 - distance / 5.5) * .06) * (visible ? 1 : .25), Math.sin(relative), 'effects');
       this.nextThreatCue = this.elapsed + 1.7;
       if (this.profile.options.directionCues) {
-        const direction = Math.abs(relative) > 2.45 ? 'DERRIÈRE' : relative < -.4 ? 'À GAUCHE' : relative > .4 ? 'À DROITE' : 'DEVANT';
-        status.textContent = `${Data.THREATS[enemy.type].name} · ${direction}${visible ? '' : ' · ÉTOUFFÉ'}`;
+        status.textContent = `${Data.THREATS[enemy.type].name} · ${this.bearing(enemy)}${visible ? '' : Texts.etouffe}`;
         status.classList.add('visible');
         this.threatCueRemaining = 1.4;
       }
@@ -1802,7 +1399,7 @@
       if (this.elapsed >= this.director.nextEvent && this.director.pressure > .32) {
         this.audio.noise(.18 + this.director.pressure * .25, .035 + this.director.pressure * .04, 0, 'ambience');
         if (this.director.pressure > .72 && this.profile.options.directionCues && this.threatCueRemaining <= 0) {
-          $('#threat-status').textContent = 'CRAQUEMENT DU TEMPLE · AMBIANCE';
+          $('#threat-status').textContent = Texts.craquementDuTempleAmbiance;
           $('#threat-status').classList.add('visible');
           this.threatCueRemaining = 1.4;
         }
@@ -1813,16 +1410,22 @@
     checkExit() {
       if (!this.objectiveComplete || this.mode !== 'playing') return;
       const distance = Math.hypot(this.level.exit.x - this.player.x, this.level.exit.y - this.player.y);
-      if (distance >= .72) return;
+      if (distance >= .72) {
+        this.exitHeld = false;
+        return;
+      }
       if (this.level.finale) {
         const pharaoh = this.level.enemies.find(enemy => enemy.type === 'pharaoh');
         if (pharaoh?.alive) {
+          // Vaincu sur le seuil, il ne doit pas emporter les archives : on part en revenant sur ses pas.
+          this.exitHeld = true;
           if (!this.exitNoticeCooldown || this.elapsed > this.exitNoticeCooldown) {
-            this.say('Le Pharaon tient encore le seuil. Maintenez-le dans le faisceau.', 2.8);
+            this.say(Texts.lePharaonTientEncoreLe, 2.8);
             this.exitNoticeCooldown = this.elapsed + 3;
           }
           return;
         }
+        if (this.exitHeld) return;
         this.recordCampaignEvent('chapters', this.level.id);
         this.finish(endingKey(this.aziz, this.stats));
         return;
@@ -1841,7 +1444,7 @@
       if (this.mode === 'dying') return;
       this.mode = 'dying';
       this.stats.deaths++;
-      this.say('La lumière s’éteint. Le dernier seuil vous rappelle…', 3, true);
+      this.say(Texts.laLumiereEteintLeDernier, 3, true);
       document.exitPointerLock?.();
       setTimeout(() => {
         const recovery = Data.DIFFICULTIES[this.profile.difficulty].checkpointRecovery;
@@ -1859,10 +1462,15 @@
       document.exitPointerLock?.();
       const ending = Data.ENDINGS[key];
       $('#ending-title').textContent = ending.title;
-      $('#ending-text').textContent = ending.text;
-      $('#ending-stats').textContent = `${formatDuration(finite(this.campaignElapsed, this.elapsed))} de campagne · confiance ${Math.round(this.aziz.trust)} · corruption ${Math.round(this.aziz.corruption)} · ${this.stats.deaths} mort(s)`;
+      $('#ending-text').textContent = Mechanics.epilogue(key, ending.text, this.aziz, this.stats, this.campaignEvents, this.profile.archives.length);
+      $('#ending-stats').textContent = Texts.deCampagneConfianceCorruptionMort(formatDuration(finite(this.campaignElapsed, this.elapsed)), Math.round(this.aziz.trust), Math.round(this.aziz.corruption), this.stats.deaths);
+      const report = Mechanics.endingReport(this.aziz, this.stats);
+      $('#ending-reasons').textContent = Texts.pourAubeVeritable(report.map(item => `${item.ok ? '✓' : '✗'} ${item.label} ${item.value} (${item.rule})`).join(' · '));
       $('#ending-overlay').classList.add('open');
-      $('#ending-return').focus();
+      const scene = $('#ending-scene'), brush = scene.getContext?.('2d');
+      if (brush) Visuals.drawAziz(brush, scene.width, scene.height, Visuals.ENDING_SCENES[key]);
+      $('#ending-return').focus({ preventScroll: true });
+      $('.ending-card').scrollTop = 0;
       this.profile.endings = [...new Set([...this.profile.endings, key])];
       this.profile.unlocked = 6;
       this.unlock('aube', key === 'true_dawn');
@@ -1872,8 +1480,8 @@
       this.storage.saveProfile(this.profile);
       this.storage.clear();
       this.audio.suspend(true);
-      updateContinueButton();
-      syncModalState();
+      ui.updateContinueButton();
+      ui.syncModalState();
     }
 
     unlock(id, condition) {
@@ -1881,12 +1489,12 @@
       this.profile.achievements.push(id);
       this.storage.saveProfile(this.profile);
       const achievement = Data.ACHIEVEMENTS.find(item => item.id === id);
-      if (achievement) this.say(`SUCCÈS — ${achievement.title}`, 2.8);
+      if (achievement) this.say(Texts.succes(achievement.title), 2.8);
     }
 
     togglePause() {
       if ($('#panel').classList.contains('open')) {
-        closePanel();
+        ui.closePanel();
         return;
       }
       if (this.mode === 'playing') {
@@ -1894,7 +1502,7 @@
         this.mode = 'paused';
         this.audio.suspend(true);
         $('#pause-overlay').classList.add('open');
-        syncModalState();
+        ui.syncModalState();
         $('#pause-overlay [data-pause-action="resume"]').focus();
         document.exitPointerLock?.();
       } else if (this.mode === 'paused') {
@@ -1902,10 +1510,10 @@
         this.mode = 'playing';
         this.audio.suspend(false);
         $('#pause-overlay').classList.remove('open');
-        syncModalState();
+        ui.syncModalState();
         this.canvas.focus();
       }
-      syncModalState();
+      ui.syncModalState();
     }
 
     openJournal() {
@@ -1914,7 +1522,7 @@
       this.audio.suspend(true);
       $('#pause-overlay').classList.remove('open');
       document.exitPointerLock?.();
-      openPanel('journal', 'game');
+      ui.openPanel('journal', 'game');
     }
 
     recordDiscovery(object, persist = true) {
@@ -1929,7 +1537,7 @@
     showVoiceFallback(text) {
       if (this.mode !== 'playing') return;
       const fallback = $('#voice-fallback');
-      fallback.textContent = `AZIZ · ${text}`;
+      fallback.textContent = Texts.aziz2(text);
       fallback.classList.add('visible');
       this.voiceFallbackTimer = clamp(String(text).length / 18, 4, 8);
       // Speech fallback has its own display and lifetime. It never replaces a
@@ -1954,17 +1562,20 @@
       if (!this.level) return;
       const projector = projectorState(this.aziz);
       $('#chapter-name').textContent = this.level.title;
-      $('#objective').textContent = `${this.level.objective} · ${this.objectiveCount}/${this.level.target}`;
+      const boss = this.level.finale && this.objectiveComplete && this.level.enemies.find(enemy => enemy.type === 'pharaoh' && enemy.alive);
+      $('#objective').textContent = boss ? Texts.bannirLePharaon(Math.ceil(boss.health / Data.THREATS.pharaoh.health * 100), boss.exposed ? Texts.ombreOuverte : Texts.ombreFermee) :
+        `${this.level.objective} · ${this.objectiveCount}/${this.level.target}`;
       for (const [id, value] of [['wake', this.aziz.wake], ['link', projector.link], ['health', this.player.health], ['battery', this.player.battery]]) {
         $(`#${id}-meter`).value = value;
         $(`#${id}-value`).textContent = Math.ceil(value);
       }
       $('#flash-count').textContent = this.player.flashes;
-      $('#trust-value').textContent = Math.round(this.aziz.trust);
-      $('#corruption-value').textContent = Math.round(this.aziz.corruption);
+      $('#trust-value').textContent = `${Math.round(this.aziz.trust)}${this.shift('trust')}`;
+      $('#corruption-value').textContent = `${Math.round(this.aziz.corruption)}${this.shift('corruption')}`;
       $('#archive-count').textContent = `${this.profile.archives.length}/18`;
-      $('#projector-mode').textContent = projector.label;
+      $('#projector-mode').textContent = projector.label + (this.aziz.inRay && projector.online ? Texts.rayonCapte : '');
       document.body.classList.toggle('link-critical', projector.link < 24);
+      this.updateAzizView(projector);
       const object = this.nearestObject();
       const exitDistance = Math.hypot(this.level.exit.x - this.player.x, this.level.exit.y - this.player.y);
       const exitAngle = angleDelta(this.player.a, Math.atan2(this.level.exit.y - this.player.y, this.level.exit.x - this.player.x));
@@ -1972,15 +1583,23 @@
         this.hasLineOfSight(this.player.x, this.player.y, this.level.exit.x, this.level.exit.y);
       const prompt = $('#prompt');
       if (object) {
-        prompt.textContent = `[ ${actionLabel(this.profile, this.input.lastDevice, 'interact')} ] ${object.label}`;
+        const unlit = object.type === this.level.kind && !object.done && this.beam?.target && this.beam.target !== object.id;
+        prompt.textContent = `[ ${actionLabel(this.profile, this.input.lastDevice, 'interact')} ] ${object.label}${unlit ? Texts.horsDuRayon : this.mirrorState(object)}`;
         prompt.classList.add('visible');
       } else if (exitVisible) {
         const pharaoh = this.level.enemies.find(enemy => enemy.type === 'pharaoh' && enemy.alive);
-        const state = !this.objectiveComplete ? 'PASSAGE SCELLÉ' : pharaoh ? 'SEUIL RETENU PAR LE PHARAON' : 'PASSAGE OUVERT';
-        const destination = Data.CHAPTERS[this.chapterIndex + 1]?.title || 'Retour à la surface';
+        const state = !this.objectiveComplete ? Texts.passageScelle : pharaoh ? Texts.seuilRetenuParLePharaon : Texts.passageOuvert;
+        const destination = Data.CHAPTERS[this.chapterIndex + 1]?.title || Texts.retourLaSurface;
         const chapterArchives = Data.ARCHIVES.filter(archive => archive.chapter === this.chapterIndex);
         const found = chapterArchives.filter(archive => this.profile.archives.includes(archive.id)).length;
-        prompt.textContent = `${state} · ${destination} · ${this.objectiveCount}/${this.level.target} mécanismes · ${found}/${chapterArchives.length} archives`;
+        prompt.textContent = Texts.mecanismesArchives(state, destination, this.objectiveCount, this.level.target, found, chapterArchives.length);
+        prompt.classList.add('visible');
+      } else if (this.level.gates?.some(gate => gate.openedAt === undefined && Math.hypot(gate.x - this.player.x, gate.y - this.player.y) < 1.7 && Math.abs(angleDelta(this.player.a, Math.atan2(gate.y - this.player.y, gate.x - this.player.x))) < .7)) {
+        prompt.textContent = Texts.herseOmbreSeulLeRayon;
+        prompt.classList.add('visible');
+      } else if (this.conduitNear(.45)) {
+        const { id, slot } = this.conduitNear(.45);
+        prompt.textContent = Texts.est2(CONDUITS[slot].name, this.bearing(this.level.objects.find(object => object.id === id)));
         prompt.classList.add('visible');
       } else {
         prompt.textContent = '';
@@ -1988,10 +1607,48 @@
       }
     }
 
+    // Miroir éclairé : où part le rayon, et où le prochain geste l'enverra.
+    mirrorState(object) {
+      if (this.level.mechanic !== 'align' || object.done || object.id !== this.beam?.target) return '';
+      const now = Texts.rayonVers2(TOWARD[object.orientation].toUpperCase());
+      if (projectorState(this.aziz).id === 'sweep') return Texts.revelerLeCuivre(now);
+      // Cuivre déjà lu : on sait aussi quelle menace connue attend sur le prochain reflet.
+      const next = (object.orientation + 1) % 4, prey = object.revealed && next !== object.targetOrientation && this.strayFind(object, next).enemy;
+      return Texts.texte2(now, TOWARD[next].toUpperCase(), prey && this.profile.notebook?.includes(`threat:${prey.type}`) ? Texts.surSonChemin(Data.THREATS[prey.type].name.toUpperCase()) : '');
+    }
+
+    // Ce qu'un choix vient de changer : la variation reste affichée deux secondes et demie.
+    shift(key) {
+      const value = this.aziz[key], state = (this.shifts ||= {})[key] ||= { last: value, sum: 0, until: 0 };
+      const change = value - state.last;
+      state.last = value;
+      if (this.elapsed >= state.until) state.sum = 0;
+      if (Math.abs(change) >= .3) { state.sum += change; state.until = this.elapsed + 2.5; }
+      return Math.abs(state.sum) < .5 ? '' : ` ${state.sum > 0 ? '▲' : '▼'}${Math.max(1, Math.round(Math.abs(state.sum)))}`;
+    }
+
+    // Aziz reste visible : son corps annonce le noir avant la jauge.
+    updateAzizView(projector) {
+      const { nod, aziz } = this, view = $('#aziz-view'), call = actionLabel(this.profile, this.input.lastDevice, 'call');
+      const status = nod.state === 'asleep' ? Texts.ilDort(call) : nod.state === 'drowsy' ? Texts.ilEndort(call) : this.challenge?.type === 'veil' ? Texts.ilSeTait : nod.burst > 0 ? Texts.enSursaut : this.replyUntil > this.elapsed ? Texts.ilRepond : aziz.wake < 35 ? Texts.ilFatigue : Texts.ilVeille;
+      if (view.dataset.state !== nod.state) view.dataset.state = nod.state;
+      document.body.classList.toggle('aziz-nods', nod.state !== 'awake');
+      if ($('#aziz-status').textContent !== status) $('#aziz-status').textContent = status;
+      if (this.elapsed < finite(this.nextAzizFrame, 0) && this.elapsed > finite(this.nextAzizFrame, 0) - 1) return;
+      this.nextAzizFrame = this.elapsed + .08;
+      const canvas = $('#aziz-canvas'), brush = canvas.getContext?.('2d');
+      if (!brush) return;
+      const sink = nod.state === 'asleep' ? 1 : nod.state === 'drowsy' ? clamp(nod.time / 3, 0, .85) : clamp((45 - aziz.wake) / 150, 0, .3);
+      Visuals.drawAziz(brush, canvas.width, canvas.height, {
+        time: this.profile.options.reduceMotion ? 0 : this.elapsed, nod: sink, tint: projector.tint,
+        beam: projector.online ? projector.power / 1.42 * projector.link / 100 : 0, child: clamp((aziz.corruption - 20) / 60, 0, 1), startled: nod.burst > .2
+      });
+    }
+
     showChapterBanner() {
-      $('#chapter-kicker').textContent = `DOSSIER 17 · GIZEH 1926 · CHAPITRE ${this.chapterIndex + 1}/6`;
+      $('#chapter-kicker').textContent = Texts.dossier17Gizeh1926Chapitre(this.chapterIndex + 1);
       $('#chapter-banner-title').textContent = this.level.title;
-      const directive = Data.DIFFICULTIES[this.profile.difficulty].hints ? ` Directive: ${this.level.hint}` : '';
+      const directive = Data.DIFFICULTIES[this.profile.difficulty].hints ? Texts.directive(this.level.hint) : '';
       $('#chapter-banner-text').textContent = `${this.level.intro}${directive}`;
       const banner = $('#chapter-banner');
       banner.classList.add('visible');
@@ -2002,25 +1659,46 @@
       }, this.profile.options.reduceMotion ? 1700 : 4200);
     }
 
+    // L'apprentissage se lit dans l'état du monde : chaque étape attend le geste, pas la lecture.
+    introStep() {
+      if (this.chapterIndex !== 0 || this.profile.onboardingComplete || !this.beam) return null;
+      if (this.objectiveCount) return this.nod.count && this.nod.state === 'awake' ? 'lamp' : 'wake';
+      const seal = this.level.objects.find(object => object.id === this.beam.target);
+      const { player, level } = this;
+      if (!seal || Math.hypot(seal.x - player.x, seal.y - player.y) > 2.2 || !this.hasLineOfSight(player.x, player.y, seal.x, seal.y))
+        return Math.hypot(level.start.x - player.x, level.start.y - player.y) < 1 ? 'move' : 'follow';
+      if (this.ritual) return 'charge';
+      if (this.nearestObject()?.id !== seal.id) return 'aim';
+      return canOperateObjective('seal', this.aziz).ok ? 'charge' : 'focus';
+    }
+
     updateTutorial() {
-      const tutorial = $('#tutorial-card');
-      if (this.profile.onboardingComplete || this.chapterIndex !== 0) {
-        tutorial.classList.remove('visible');
-        return;
-      }
-      tutorial.classList.add('visible');
-      if (this.stats.signals === 0) tutorial.innerHTML = `<b>1 · LIER LE PROJECTEUR</b><span>${actionLabel(this.profile, this.input.lastDevice, 'signal')} : transmettez le code à Aziz et choisissez Focalisé.</span>`;
-      else if (this.objectiveCount === 0) tutorial.innerHTML = `<b>2 · CHARGER UN SCEAU</b><span>Approchez un sceau, visez-le puis ${actionLabel(this.profile, this.input.lastDevice, 'interact')}. Restez dans le faisceau.</span>`;
-      else if (this.player.battery > 70) tutorial.innerHTML = `<b>3 · GÉRER LA NUIT</b><span>${actionLabel(this.profile, this.input.lastDevice, 'lamp')} coupe la lampe. ${actionLabel(this.profile, this.input.lastDevice, 'call')} appelle Aziz mais le bruit attire le Chacal.</span>`;
-      else {
+      const tutorial = $('#tutorial-card'), step = this.introStep();
+      if (this.lesson?.step !== step) this.lesson = { step, since: this.elapsed };
+      const waited = this.elapsed - this.lesson.since, key = action => actionLabel(this.profile, this.input.lastDevice, action);
+      if (step === 'lamp' && waited > 7) {
         this.profile.onboardingComplete = true;
         this.storage.saveProfile(this.profile);
-        tutorial.classList.remove('visible');
       }
+      // Le décor parle d'abord ; la touche ne s'affiche que si le geste tarde.
+      const [delay, title, text] = {
+        move: [2.5, Texts.marcher, ['touch', 'gamepad'].includes(this.input.lastDevice) ? Texts.unCotePourAvancerAutre :
+          this.input.touchEnabled ? Texts.leJoystickOuPourAvancer(key('forward')) : Texts.pourAvancerLaSourisPour(key('forward'))],
+        follow: [9, Texts.suivreLeRayon, Texts.azizFaitRespirerLaLumiere],
+        aim: [2.5, Texts.viserLeSceau, Texts.approchezEtPlacezLeAu],
+        focus: [1.5, Texts.resserrerLeFaisceau, Texts.transmetLeSignalAzizPasse(key('signal'))],
+        charge: [1.5, Texts.charger, Texts.puisRestezPresDuSceau(key('interact'))],
+        wake: [0, Texts.azizVacille, Texts.quandLeRayonBaisseAppelez(key('call'))],
+        lamp: [0, Texts.menagerHuile, Texts.coupeLaLampeLeBruit(key('lamp'))]
+      }[step] || [];
+      const shown = !!step && !this.profile.onboardingComplete && waited >= delay;
+      tutorial.classList.toggle('visible', shown);
+      if (shown) tutorial.innerHTML = `<b>${title}</b><span>${text}</span>`;
     }
 
     loop(now) {
       const dt = Math.min(.05, Math.max(0, (now - this.last) / 1000));
+      if (this.gpuActive && this.mode === 'playing') this.gpu?.governor.sample(now - this.last);
       this.last = now;
       this.resize();
       this.update(dt);
@@ -2047,6 +1725,11 @@
       const size = pixelsPerUnit * dimensions.unitScale;
       context.save();
       context.translate(0, -dimensions.bottom * size);
+      // Mêmes postures qu'en 3D, appliquées depuis les pieds.
+      const pose = Visuals.enemyPose(sprite, Data.THREATS[sprite.type].strike), foot = dimensions.bottom * size;
+      context.translate(0, foot);
+      context.transform(1 + pose.lunge * .3, 0, pose.slump * .22, 1 + pose.raise * pose.stretch - pose.slump * .3, 0, 0);
+      context.translate(0, -foot);
       const color = Data.THREATS[sprite.type].color;
       context.fillStyle = '#050403';
       context.strokeStyle = color;
@@ -2120,42 +1803,163 @@
         context.fillStyle = sprite.state === 'stunned' ? '#fff6cf' : '#f3a654';
         context.shadowColor = context.fillStyle;
         context.shadowBlur = 8;
-        context.fillRect(-size * .07, -size * .31, size * .035, size * .025);
-        context.fillRect(size * .035, -size * .31, size * .035, size * .025);
+        const glare = 1 + pose.raise * 1.4;
+        context.fillRect(-size * .07, -size * .31, size * .035 * glare, size * .025 * glare);
+        context.fillRect(size * .035, -size * .31, size * .035 * glare, size * .025 * glare);
+        // Ombre ouverte : une fente claire, lisible sans couleur.
+        if (sprite.exposed) context.fillRect(-size * .02, -size * .12, size * .04, size * .42);
       }
       context.restore();
     }
 
-    render() {
-      const context = this.ctx;
-      const width = this.canvas.width;
-      const height = this.canvas.height;
-      const options = this.profile.options;
-      const fov = options.fov * Math.PI / 180;
-      const camera = Visuals.createCamera(width, height, fov);
-      const projector = projectorState(this.aziz);
-      const portableOn = this.player.lampOn && this.player.battery > 0;
-      const shake = options.reduceMotion ? 0 : (100 - this.player.calm) / 100 * Math.sin(this.elapsed * 19) * 1.8;
+    // Objets et menaces projetés, du plus lointain au plus proche, pour les deux rendus.
+    visibleSprites(camera) {
+      const objects = this.level.objects.filter(object => !object.done || !['archive', 'oil', 'flash'].includes(object.type)).map(object => ({
+        ...object,
+        active: object.id === this.ritual?.id || object.id === this.challenge?.objectId || Boolean(this.beam?.impact) && object.id === this.beam.target,
+        orientation: this.beam?.swing?.object.id === object.id ? this.beam.swing.from + this.beam.swing.clock : object.orientation,
+        color: object.done ? '#91b9a1' : object.type === 'archive' ? '#91c4cf' :
+          object.reply && canOperateObjective('memory', this.aziz).ok ? ['#efe6c4', '#d8452f', '#8fb4e6', '#ffb040'][object.sequenceSlot] :
+          object.type === this.level.kind ? (canOperateObjective(this.level.kind, this.aziz).ok ? '#f4ce73' : '#86633d') : '#aa7d43',
+        enemy: false
+      }));
+      const exitOpen = this.objectiveComplete && !(this.level.finale && this.level.enemies.some(enemy => enemy.type === 'pharaoh' && enemy.alive));
+      objects.push({ ...this.level.exit, id: 'exit', type: 'exit', label: Texts.passage,
+        open: exitOpen, color: exitOpen ? '#fff0b0' : '#a78b58', enemy: false });
+      const gates = (this.level.gates || []).filter(gate => gate.openedAt === undefined || this.elapsed - gate.openedAt < 1.6)
+        .map(gate => ({ ...gate, fade: gate.openedAt === undefined ? 0 : (this.elapsed - gate.openedAt) / 1.6 }));
+      const impact = this.beam?.impact, isDone = id => this.level.objects.some(object => object.id === id && object.done);
+      // Le repli Canvas garde les repères de jeu : yeux gravés, conduits et enseignes.
+      const decor = [...(this.level.decor || []), ...gates].map((item, index) => ({ ...item, id: `decor-${index}`, decor: true, color: '#6b5a3c', enemy: false,
+        ...(item.type === 'eye' && { color: '#ffce82', active: Boolean(impact) && Math.hypot(impact.x - item.x, impact.y - item.y) < .1 }),
+        ...(item.type === 'conduit' && { bearing: this.player.a }),
+        ...(item.stone && { color: CONDUITS[item.orientation].color, done: isDone(item.stone) }),
+        ...(item.type === 'well' && { color: '#ffc65a', orientation: this.level.conduits.reduce((mask, { id, slot }) => mask + (isDone(id) ? 1 << slot : 0), 0) })
+      })).filter(item => this.gpu || ['eye', 'conduit', 'emblem'].includes(item.type));
+      return [
+        ...objects, ...decor,
+        // En WebGL2, une menace vaincue se défait en sable pendant 1,6 s.
+        ...this.level.enemies.filter(enemy => enemy.alive || this.gpu && this.elapsed - enemy.diedAt < 1.6)
+          .map(enemy => ({ ...enemy, enemy: true, fade: enemy.alive ? 0 : (this.elapsed - enemy.diedAt) / 1.6 }))
+      ].map(sprite => {
+        const dimensions = sprite.enemy ? Visuals.enemyMetrics(sprite.type) : Visuals.propMetrics(sprite.type);
+        const projection = Visuals.projectSprite(camera, this.player, sprite, dimensions);
+        return projection ? { ...sprite, ...projection, dimensions } : null;
+      }).filter(Boolean)
+        .sort((left, right) => right.cameraDepth - left.cameraDepth);
+    }
+
+    renderGpu(camera, projector, options, shake) {
+      if (this.gpu?.governor.state.exhausted) {
+        // Appareil trop lent même au palier minimal : retour définitif au rendu Canvas.
+        this.gpu.dispose();
+        this.gpu = null;
+      }
+      if (!this.gpu) return false;
+      const sprites = this.visibleSprites(camera);
+      for (const sprite of sprites) {
+        // Occlusion : trois lignes de vue suffisent à écarter les objets entièrement masqués.
+        const side = sprite.dimensions.width * .6 / Math.max(.1, sprite.distance);
+        const dx = sprite.x - this.player.x, dy = sprite.y - this.player.y;
+        // Un décor occupe sa case : on vise sa face visible, pas son centre.
+        const near = sprite.decor && !['lotus', 'papyrus', 'relay', 'eye', 'conduit', 'emblem'].includes(sprite.type) ? Math.max(0, 1 - .74 / Math.max(.75, sprite.distance)) : 1;
+        sprite.hidden = ![0, -side, side].some(offset => this.hasLineOfSight(this.player.x, this.player.y, this.player.x + (dx - dy * offset) * near, this.player.y + (dy + dx * offset) * near));
+        sprite.glow = sprite.type === 'eye' && sprite.active ? 1.2 : sprite.type === 'well' ? .8 : sprite.enemy || sprite.decor ? 0 : sprite.type === 'exit' ? (sprite.open ? 1.3 : .12) : sprite.done ? .22 :
+          sprite.type === this.level.kind ? (sprite.active ? 1.4 : .5) : .12;
+      }
+      const image = this.gpu.render({
+        level: this.level, camera, sprites, options, projector,
+        player: { ...this.player, a: this.player.a + shake / camera.focal },
+        elapsed: this.elapsed, flashTime: this.flashTime, objectiveComplete: this.objectiveComplete,
+        signalActive: this.signalCooldown > 0, veil: this.challenge?.type === 'veil',
+        weather: Atmosphere.weatherAt(this.chapterIndex, this.elapsed), lightning: Atmosphere.lightningAt(this.chapterIndex, this.elapsed), dark: this.aziz.asleep === true, beam: this.beamByDistance(),
+        celestial: Atmosphere.celestial(this.chapterIndex)
+      });
+      if (!image) return false;
+      this.ctx.drawImage(image, 0, 0);
+      return true;
+    }
+
+    // Repli Canvas : bassins projetés au sol avant les murs, qui les masquent ensuite.
+    drawCanvasWater(context, camera, options) {
+      const cosine = Math.cos(this.player.a), sine = Math.sin(this.player.a), near = .12;
+      (this.level.water || []).forEach((row, y) => row.forEach((wet, x) => {
+        if (!wet || Math.hypot(x + .5 - this.player.x, y + .5 - this.player.y) > 10) return;
+        const corners = [[0, 0], [1, 0], [1, 1], [0, 1]].map(([dx, dy]) => {
+          const px = x + dx - this.player.x, py = y + dy - this.player.y;
+          return { depth: px * cosine + py * sine, side: py * cosine - px * sine };
+        });
+        const clipped = corners.flatMap((point, index) => {
+          const next = corners[(index + 1) % 4], out = point.depth >= near ? [point] : [];
+          if (point.depth >= near !== next.depth >= near) {
+            const ratio = (near - point.depth) / (next.depth - point.depth);
+            out.push({ depth: near, side: point.side + (next.side - point.side) * ratio });
+          }
+          return out;
+        });
+        if (clipped.length < 3) return;
+        context.beginPath();
+        clipped.forEach((point, index) => {
+          const scale = camera.focal / point.depth, sx = camera.width / 2 + point.side * scale, sy = camera.horizon + camera.eyeHeight * scale;
+          if (index) context.lineTo(sx, sy); else context.moveTo(sx, sy);
+        });
+        context.closePath();
+        const shimmer = options.reduceMotion ? 0 : Math.sin(this.elapsed * 1.7 + x * 1.9 + y * 2.7) * .06;
+        context.fillStyle = `rgba(52,108,104,${(.34 + shimmer).toFixed(3)})`;
+        context.fill();
+      }));
+    }
+
+    // Repli Canvas : le rayon est découpé en petits traits, chacun masqué par le mur qui le précède.
+    drawCanvasBeam(context, camera, projector) {
+      const cos = Math.cos(this.player.a), sin = Math.sin(this.player.a), { width, focal, horizon, eyeHeight } = camera;
+      const project = point => {
+        const dx = point.x - this.player.x, dy = point.y - this.player.y, depth = dx * cos + dy * sin;
+        if (depth < .15) return null;
+        const x = width / 2 + (dy * cos - dx * sin) / depth * focal;
+        const wall = this.depth[Math.floor(x / width * this.depth.length)];
+        return wall === undefined || wall + .06 < depth ? null : { x, y: horizon + (eyeHeight - point.z) / depth * focal, depth };
+      };
       context.save();
-      context.filter = Visuals.sceneFilter(options);
-      context.translate(shake, 0);
+      context.globalCompositeOperation = 'lighter';
+      context.strokeStyle = '#ffce82';
+      for (const { from, to } of this.beam?.segments || []) {
+        const pieces = Math.max(1, Math.ceil(Math.hypot(to.x - from.x, to.y - from.y) / .25));
+        for (let index = 0, last = null; index <= pieces; index++) {
+          const at = index / pieces, next = project({ x: from.x + (to.x - from.x) * at, y: from.y + (to.y - from.y) * at, z: from.z + (to.z - from.z) * at });
+          if (last && next) for (const [size, alpha] of [[.12, .16], [.03, .6]]) {
+            context.globalAlpha = alpha * clamp(projector.link / 100 * finite(this.aziz.dim, 1), 0, 1) * clamp(1.2 - next.depth / 16, .1, 1);
+            context.lineWidth = Math.min(40, size * focal / next.depth);
+            context.beginPath(); context.moveTo(last.x, last.y); context.lineTo(next.x, next.y); context.stroke();
+          }
+          last = next;
+        }
+      }
+      context.restore();
+    }
+
+    drawCanvasWorld(context, camera, projector, options) {
+      const { width, height, horizon } = camera;
+      const portableOn = this.player.lampOn && this.player.battery > 0;
       context.fillStyle = '#050405';
-      context.fillRect(-3, 0, width + 6, height / 2);
-      const floor = context.createLinearGradient(0, height / 2, 0, height);
+      context.fillRect(-3, 0, width + 6, horizon);
+      const floor = context.createLinearGradient(0, horizon, 0, horizon + height / 2);
       floor.addColorStop(0, '#24170f');
       floor.addColorStop(.32, '#100b08');
       floor.addColorStop(1, '#020202');
       context.fillStyle = floor;
-      context.fillRect(-3, height / 2, width + 6, height / 2);
+      context.fillRect(-3, horizon, width + 6, height - horizon);
       context.strokeStyle = 'rgba(170,120,65,.06)';
       for (let row = 1; row < 9; row++) {
-        const y = height / 2 + (height / 2) * (row / 9) ** 1.7;
+        const y = horizon + (height / 2) * (row / 9) ** 1.7;
         context.beginPath();
         context.moveTo(0, y);
         context.lineTo(width, y);
         context.stroke();
       }
 
+      this.drawCanvasWater(context, camera, options);
+      const steady = this.steadiness(projector);
       const rays = Math.max(220, Math.min(width, this.profile.options.quality === 'low' ? 300 : Math.floor(500 * Math.min(1, width / 1000))));
       if (this.depth.length !== rays) this.depth = new Float32Array(rays);
       for (let index = 0; index < rays; index++) {
@@ -2174,12 +1978,17 @@
         const wallScale = camera.focal / Math.max(camera.nearPlane, distance);
         const sliceHeight = camera.wallHeight * wallScale;
         const wallTop = camera.horizon + (camera.eyeHeight - camera.wallHeight) * wallScale;
-        const relative = Math.abs(rayOffset);
-        const portable = portableOn ? clamp(1 - relative / .38, 0, 1) * clamp(1 - distance / 7, 0, 1) : 0;
-        const projected = projector.online ? clamp(1 - relative / projector.cone, 0, 1) * clamp(1 - distance / projector.range, 0, 1) * projector.link / 100 * projector.power : 0;
+        // Cœur : la zone qui brûle et révèle. Le halo, huit fois plus faible, ne fait qu'adoucir le bord.
+        const relative = Math.abs(rayOffset), glow = beam => Mechanics.spotlight(relative, distance / Math.cos(rayOffset), beam) || .12 * Mechanics.spotlight(relative, distance, { cone: beam.cone * 1.5, range: beam.range });
+        const portable = portableOn ? glow(Mechanics.LAMP) : 0;
+        const projected = projector.online ? glow(projector) * steady * projector.link / 100 * projector.power : 0;
         const light = clamp(.07 + portable * .8 + projected * .9, .05, 1.25);
         const base = Math.round(13 + light * 112);
-        context.fillStyle = `rgb(${base},${Math.round(base * .68)},${Math.round(base * .37)})`;
+        const hitX = this.player.x + stepX * (distance / Math.cos(rayOffset) + .02), hitY = this.player.y + stepY * (distance / Math.cos(rayOffset) + .02);
+        // Repli Canvas : une herse fermée se lit comme une grille violette.
+        const shroud = this.level.grid[Math.floor(hitY)]?.[Math.floor(hitX)] === 4;
+        const mouth = this.level.kind === 'echo' && this.level.conduits?.length && this.level.grid[Math.floor(hitY)]?.[Math.floor(hitX)] === 3;
+        context.fillStyle = mouth ? `rgb(${Math.round(base * .5)},${Math.round(base * .95)},${Math.round(base * .8)})` : shroud ? (Math.floor((hitX + hitY) * 7) % 2 ? '#0d0714' : `rgb(${Math.round(base * .62)},${Math.round(base * .34)},${Math.round(base * .9)})`) : `rgb(${base},${Math.round(base * .68)},${Math.round(base * .37)})`;
         context.fillRect(index * width / rays, wallTop, width / rays + 1, sliceHeight);
         if (index % 9 === 0) {
           context.fillStyle = 'rgba(18,10,6,.18)';
@@ -2187,26 +1996,8 @@
         }
       }
 
-      const objects = this.level.objects.filter(object => !object.done || !['archive', 'oil', 'flash'].includes(object.type)).map(object => ({
-        ...object,
-        active: object.id === this.ritual?.id || object.id === this.challenge?.objectId,
-        color: object.done ? '#91b9a1' : object.type === 'archive' ? '#91c4cf' :
-          object.type === this.level.kind ? (canOperateObjective(this.level.kind, this.aziz).ok ? '#f4ce73' : '#86633d') : '#aa7d43',
-        enemy: false
-      }));
-      const exitOpen = this.objectiveComplete && !(this.level.finale && this.level.enemies.some(enemy => enemy.type === 'pharaoh' && enemy.alive));
-      objects.push({ ...this.level.exit, id: 'exit', type: 'exit', label: 'Passage',
-        open: exitOpen, color: exitOpen ? '#fff0b0' : '#a78b58', enemy: false });
-      const sprites = [
-        ...objects,
-        ...this.level.enemies.filter(enemy => enemy.alive).map(enemy => ({ ...enemy, enemy: true }))
-      ].map(sprite => {
-        const dimensions = sprite.enemy ? Visuals.enemyMetrics(sprite.type) : Visuals.propMetrics(sprite.type);
-        const projection = Visuals.projectSprite(camera, this.player, sprite, dimensions);
-        return projection ? { ...sprite, ...projection } : null;
-      }).filter(Boolean)
-        .sort((left, right) => right.cameraDepth - left.cameraDepth);
-
+      this.drawCanvasBeam(context, camera, projector);
+      const sprites = this.visibleSprites(camera);
       for (const sprite of sprites) {
         const padding = Math.max(8, sprite.scale * .02);
         const firstRay = Math.max(0, Math.floor((sprite.left - padding) / width * rays));
@@ -2239,12 +2030,30 @@
       fog.addColorStop(1, `rgba(0,0,0,${portableOn ? .72 : .91})`);
       context.fillStyle = fog;
       context.fillRect(-3, 0, width + 6, height);
+    }
+
+    render() {
+      const context = this.ctx;
+      const width = this.canvas.width;
+      const height = this.canvas.height;
+      const options = this.profile.options;
+      const camera = Visuals.createCamera(width, height, options.fov * Math.PI / 180, this.pitch);
+      camera.eyeHeight -= finite(this.wade, 0) * .11;
+      const projector = projectorState(this.aziz);
+      const shake = options.reduceMotion ? 0 : (100 - this.player.calm) / 100 * Math.sin(this.elapsed * 19) * 1.8;
+      const gpu = this.gpuActive = this.renderGpu(camera, projector, options, shake);
+      context.save();
+      if (!gpu) {
+        context.filter = Visuals.sceneFilter(options);
+        context.translate(shake, 0);
+        this.drawCanvasWorld(context, camera, projector, options);
+      }
       if (!options.reduceFlashes && projector.link < 24 && Math.floor(this.elapsed * 12) % 7 === 0) {
         context.fillStyle = `rgba(0,0,0,${(24 - projector.link) / 42})`;
         context.fillRect(-3, 0, width + 6, height);
       }
       if (!options.reduceFlashes && this.flashTime > 0) {
-        context.fillStyle = `rgba(255,239,197,${clamp(this.flashTime * 3.8, 0, 1)})`;
+        context.fillStyle = `rgba(255,239,197,${clamp(this.flashTime * 3.8, 0, 1) * (gpu ? .45 : 1)})`;
         context.fillRect(-3, 0, width + 6, height);
       }
       if (this.player.health < 38) {
@@ -2256,6 +2065,7 @@
         context.fillRect(-3, 0, width + 6, height);
       }
       context.restore();
+      if (gpu) return;
       // Le matériel tenu suit le viewport et reste indépendant du FOV et du tremblement.
       context.save();
       context.filter = Visuals.sceneFilter(options);
@@ -2264,818 +2074,5 @@
     }
   }
 
-  const storage = new Storage();
-  const profile = storage.getProfile();
-  const canvas = $('#game-canvas');
-  const audio = new AudioEngine(profile);
-  let game = null;
-  const input = new Input(canvas, () => game, () => profile);
-  const runtime = { storage, profile, input, audio, get game() { return game; } };
-  audio.onVoiceFallback = text => {
-    if (game?.mode === 'playing') game.showVoiceFallback(text);
-    const status = $('#audio-preview-status');
-    if (status) status.textContent = `Réplique écrite : ${text}`;
-  };
-  window.AZIZ = { Data, Mechanics, runtime, Storage, Game };
-  let lastFocused = null;
-  let deferredInstall = null;
-  let pendingConfirmation = null;
-  let confirmationFocus = null;
-  let optionsSection = 'display';
-  let remappingAction = null;
-  let expeditionDifficulty = profile.difficulty;
-  const collectionView = { category: 'archives', filter: 'all', chapter: 'all', page: 0 };
-  storage.onDegraded = () => {
-    $('#storage-warning').hidden = false;
-    if (game && ['playing', 'paused'].includes(game.mode)) {
-      game.say('Stockage persistant indisponible · sauvegarde limitée à cette session.', 5, true);
-    }
-  };
-  if (storage.degraded) queueMicrotask(storage.onDegraded);
-
-  function syncModalState() {
-    const overlays = $$('.overlay.open');
-    const active = overlays.at(-1);
-    $('#title-screen').inert = !!active;
-    $('#game-screen').inert = !!active;
-    $$('.overlay').forEach(overlay => { overlay.inert = !!active && overlay !== active; });
-  }
-
-  function requestConfirmation(title, text, action, callback) {
-    pendingConfirmation = callback;
-    confirmationFocus = document.activeElement;
-    $('#confirm-title').textContent = title;
-    $('#confirm-text').textContent = text;
-    $('#confirm-accept').textContent = action;
-    $('#confirm-overlay').classList.add('open');
-    input.reset();
-    syncModalState();
-    $('#confirm-cancel').focus();
-  }
-
-  function closeConfirmation(accepted = false) {
-    const callback = pendingConfirmation;
-    pendingConfirmation = null;
-    $('#confirm-overlay').classList.remove('open');
-    syncModalState();
-    input.reset();
-    if (accepted) callback?.();
-    else confirmationFocus?.focus?.();
-  }
-
-  function formatSaveSummary(save) {
-    if (!save) return 'Votre prochaine expédition commence dans la Chambre des noms.';
-    const chapter = Data.CHAPTERS[save.chapterIndex];
-    const completed = chapter.objects.filter(object => object.type === chapter.kind &&
-      (save.completedIds.includes(object.id) || save.objectStates[object.id]?.done)).length;
-    const date = save.savedAt ? new Date(save.savedAt) : null;
-    const time = date && Number.isFinite(date.getTime()) ? ` · ${new Intl.DateTimeFormat('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).format(date)}` : '';
-    const difficulty = Object.hasOwn(Data.DIFFICULTIES, save.difficulty) ? save.difficulty : profile.difficulty;
-    return `${chapter.title} · ${Data.DIFFICULTIES[difficulty].name} · ${completed}/${chapter.target} objectifs · ${formatDuration(finite(save.campaignElapsed, save.elapsed))} de campagne${time}`;
-  }
-
-  function applyOptions() {
-    document.documentElement.classList.toggle('large-text', profile.options.largeText);
-    document.body.classList.toggle('reduce-motion', profile.options.reduceMotion);
-    document.body.classList.toggle('reduce-flashes', profile.options.reduceFlashes);
-    document.body.classList.toggle('large-text', profile.options.largeText);
-    document.body.classList.toggle('high-contrast', profile.options.highContrast);
-    document.body.classList.toggle('direction-cues', profile.options.directionCues);
-    document.documentElement.style.setProperty('--calibration-brightness', String(profile.options.brightness));
-    audio.applyMix();
-    document.body.classList.toggle('touch-left', profile.options.touchSide === 'left');
-    document.documentElement.style.setProperty('--touch-scale', profile.options.touchScale);
-    refreshActionHints();
-    if (game) {
-      game.resize();
-      if (game.level && game.mode === 'paused') game.render();
-    }
-  }
-
-  function updateContinueButton() {
-    const button = $('[data-menu="continue"]');
-    const save = storage.getSave();
-    button.disabled = !save;
-    button.textContent = save ? `Continuer · chapitre ${save.chapterIndex + 1}` : 'Continuer';
-    $('#campaign-summary').textContent = formatSaveSummary(save);
-  }
-
-  function showTitle() {
-    if (game?.level && ['playing', 'paused'].includes(game.mode)) game.save(true);
-    if (game) game.mode = 'title';
-    audio.suspend(true);
-    $('#game-screen').classList.remove('active');
-    $('#title-screen').classList.add('active');
-    $$('.overlay').forEach(overlay => overlay.classList.remove('open'));
-    input.reset();
-    syncModalState();
-    document.exitPointerLock?.();
-    updateContinueButton();
-    $(`[data-menu="${storage.getSave() ? 'continue' : 'campaign'}"]`).focus();
-  }
-
-  function begin(index = 0, save = null) {
-    audio.ensure();
-    $$('.overlay').forEach(overlay => overlay.classList.remove('open'));
-    input.reset();
-    syncModalState();
-    game ||= new Game(canvas, storage, profile, input, audio);
-    game.start(index, save);
-    audio.suspend(false);
-  }
-
-  function showPrologue(preserveChoice = false) {
-    lastFocused = document.activeElement;
-    $('#panel').classList.remove('open');
-    const currentSave = storage.getSave();
-    $('#new-campaign-warning').hidden = !currentSave;
-    if (currentSave) $('#new-campaign-warning').textContent = `Expédition en cours : ${formatSaveSummary(currentSave)}. Descendre dans le temple remplacera cette progression. Vos archives, succès et fins seront conservés.`;
-    if (!preserveChoice) expeditionDifficulty = profile.difficulty;
-    const choices = $('#expedition-difficulties');
-    choices.replaceChildren();
-    for (const [key, difficulty] of Object.entries(Data.DIFFICULTIES)) {
-      const label = document.createElement('label');
-      label.className = 'difficulty-choice';
-      const radio = document.createElement('input');
-      radio.type = 'radio';
-      radio.name = 'expedition-difficulty';
-      radio.value = key;
-      radio.checked = key === expeditionDifficulty;
-      radio.onchange = () => { if (radio.checked) expeditionDifficulty = key; };
-      const text = document.createElement('span');
-      const title = document.createElement('strong');
-      title.textContent = difficulty.name;
-      const description = document.createElement('span');
-      const percent = value => `${Math.round(value * 100)} %`;
-      description.textContent = `${difficulty.description} Dégâts reçus : ${percent(difficulty.damage)} · consommation de lampe : ${percent(difficulty.battery)} du mode Expédition. ${difficulty.hints ? 'Directives de chapitre affichées.' : 'Aucune directive : seuls vos relevés découverts restent consultables.'}`;
-      text.append(title, description);
-      label.append(radio, text);
-      choices.append(label);
-    }
-    refreshActionHints();
-    $('#prologue-overlay').classList.add('open');
-    input.reset();
-    syncModalState();
-    choices.querySelector('input:checked').focus();
-  }
-
-  function refreshActionHints() {
-    $$('[data-action-hint]').forEach(node => { node.textContent = actionLabel(profile, input.lastDevice, node.dataset.actionHint); });
-    $$('[data-controls-help]').forEach(node => { node.textContent = controlsSummary(profile, input.lastDevice); });
-  }
-  input.onDeviceChange = refreshActionHints;
-
-  function cancelRemapping(message = 'Modification annulée.') {
-    if (!remappingAction) return;
-    const button = $(`[data-remap="${remappingAction}"]`);
-    if (button) button.textContent = actionKeys(profile, remappingAction).map(keyLabel).join(' / ');
-    remappingAction = null;
-    const status = $('#binding-status');
-    if (status) status.textContent = message;
-  }
-
-  function bindRemapping(box) {
-    box.querySelectorAll('[data-remap]').forEach(button => {
-      button.onclick = () => {
-        cancelRemapping();
-        remappingAction = button.dataset.remap;
-        button.textContent = 'Appuyez sur une touche…';
-        $('#binding-status').textContent = `${ACTIONS[remappingAction].title} : appuyez sur une touche simple. Échap ou Tab pour annuler.`;
-      };
-    });
-    $('#reset-bindings').onclick = () => {
-      cancelRemapping();
-      profile.options.bindings = clone(DEFAULT_BINDINGS);
-      storage.saveProfile(profile);
-      box.querySelectorAll('[data-remap]').forEach(button => { button.textContent = actionKeys(profile, button.dataset.remap).map(keyLabel).join(' / '); });
-      $('#binding-status').textContent = 'Commandes d’origine rétablies.';
-      input.reset();
-      refreshActionHints();
-    };
-  }
-
-  function cardMarkup(title, text, locked = false, action = '') {
-    return `<article class="panel-item ${locked ? 'locked' : ''}" ${action}><h3></h3><p></p></article>`;
-  }
-
-  function appendCard(container, title, text, locked = false) {
-    const article = document.createElement('article');
-    article.className = `panel-item ${locked ? 'locked' : ''}`;
-    const heading = document.createElement('h3');
-    const paragraph = document.createElement('p');
-    heading.textContent = title;
-    paragraph.textContent = text;
-    article.append(heading, paragraph);
-    container.append(article);
-    return article;
-  }
-
-  function renderCollection(box) {
-    const totals = { archives: Data.ARCHIVES.length, achievements: Data.ACHIEVEMENTS.length, endings: Object.keys(Data.ENDINGS).length };
-    const names = { archives: 'Archives', achievements: 'Succès', endings: 'Fins' };
-    box.innerHTML = `<nav class="options-tabs collection-tabs" role="tablist" aria-label="Catégories de la collection">${Object.entries(names).map(([key, label]) => `<button type="button" role="tab" id="collection-tab-${key}" data-collection-tab="${key}" aria-controls="collection-results">${label} ${profile[key].length}/${totals[key]}</button>`).join('')}</nav>
-      <div class="collection-filters"><label>Afficher<select id="collection-filter"><option value="all">Tout</option><option value="found">Découverts / obtenus</option><option value="missing">À découvrir / accomplir</option></select></label><label id="collection-chapter-label">Chapitre<select id="collection-chapter"><option value="all">Tous les chapitres</option>${Data.CHAPTERS.map((chapter, index) => `<option value="${index}">${chapter.title}</option>`).join('')}</select></label></div>
-      <p id="collection-progress" class="option-help"></p><p id="collection-count" role="status"></p>
-      <section id="collection-results" role="tabpanel" tabindex="0"><div id="collection-grid" class="panel-grid"></div></section>
-      <div class="collection-pager"><button id="collection-previous" type="button">Précédent</button><span id="collection-page"></span><button id="collection-next" type="button">Suivant</button></div>`;
-    $('#collection-filter').value = collectionView.filter;
-    $('#collection-chapter').value = collectionView.chapter;
-    const render = () => {
-      box.querySelectorAll('[data-collection-tab]').forEach(button => {
-        const selected = button.dataset.collectionTab === collectionView.category;
-        button.setAttribute('aria-selected', String(selected));
-        button.tabIndex = selected ? 0 : -1;
-      });
-      $('#collection-results').setAttribute('aria-labelledby', `collection-tab-${collectionView.category}`);
-      $('#collection-chapter-label').hidden = collectionView.category !== 'archives';
-      const progress = $('#collection-progress');
-      progress.hidden = collectionView.category !== 'archives';
-      progress.textContent = Data.CHAPTERS.map((chapter, index) => `Chapitre ${index + 1} : ${Data.ARCHIVES.filter(item => item.chapter === index && profile.archives.includes(item.id)).length}/3 archives · ${profile.visited.includes(chapter.id) ? 'visité' : 'non visité'}`).join(' | ');
-      const entries = collectionEntries(profile, collectionView);
-      const pages = Math.max(1, Math.ceil(entries.length / 6));
-      collectionView.page = clamp(collectionView.page, 0, pages - 1);
-      $('#collection-count').textContent = `${names[collectionView.category]} · ${entries.length} élément(s) pour ces filtres.`;
-      const grid = $('#collection-grid');
-      grid.replaceChildren();
-      entries.slice(collectionView.page * 6, collectionView.page * 6 + 6).forEach(entry => appendCard(grid, entry.title, entry.text, !entry.found));
-      if (!entries.length) appendCard(grid, 'Aucun résultat', 'Choisissez un autre filtre pour parcourir votre collection.');
-      $('#collection-page').textContent = `${collectionView.page + 1} / ${pages}`;
-      $('#collection-previous').disabled = collectionView.page === 0;
-      $('#collection-next').disabled = collectionView.page >= pages - 1;
-    };
-    box.querySelectorAll('[data-collection-tab]').forEach(button => {
-      button.onclick = () => { collectionView.category = button.dataset.collectionTab; collectionView.page = 0; render(); };
-      button.addEventListener('keydown', event => {
-        if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
-        event.preventDefault();
-        event.stopPropagation();
-        const tabs = [...box.querySelectorAll('[data-collection-tab]')];
-        const index = tabs.indexOf(button);
-        const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : (index + (event.key === 'ArrowLeft' ? -1 : 1) + tabs.length) % tabs.length;
-        tabs[next].click(); tabs[next].focus();
-      });
-    });
-    $('#collection-filter').onchange = event => { collectionView.filter = event.target.value; collectionView.page = 0; render(); };
-    $('#collection-chapter').onchange = event => { collectionView.chapter = event.target.value; collectionView.page = 0; render(); };
-    $('#collection-previous').onclick = () => { collectionView.page--; render(); $('#collection-results').focus(); };
-    $('#collection-next').onclick = () => { collectionView.page++; render(); $('#collection-results').focus(); };
-    render();
-  }
-
-  function renderNotebook(box) {
-    const heading = document.createElement('h3');
-    heading.textContent = 'Carnet des découvertes';
-    box.append(heading);
-    const chapters = notebookEntries(profile);
-    if (!chapters.length) appendCard(box, 'Aucun relevé pour le moment', 'Examinez une inscription, révélez un mécanisme ou retrouvez une archive pour l’ajouter à ce carnet.');
-    for (const chapter of chapters) {
-      const section = document.createElement('section');
-      section.className = 'notebook-chapter';
-      const title = document.createElement('h4');
-      title.textContent = chapter.title;
-      const grid = document.createElement('div');
-      grid.className = 'panel-grid';
-      chapter.entries.forEach(entry => appendCard(grid, entry.title, entry.text));
-      section.append(title, grid);
-      box.append(section);
-    }
-    if (game?.level) {
-      const known = game.level.objects.filter(object => object.type === game.level.kind && (object.done || object.revealed));
-      if (known.length) {
-        const states = document.createElement('div');
-        states.className = 'panel-grid';
-        for (const object of known) appendCard(states, object.label, object.done ? 'État actuel : activé.' : `État actuel : orientation ${ORIENTATIONS[object.orientation]} · cible relevée ${ORIENTATIONS[object.targetOrientation]}.`);
-        const title = document.createElement('h3');
-        title.textContent = 'Mécanismes connus dans ce chapitre';
-        box.append(title, states);
-      }
-    }
-    if (profile.notebookRecent) {
-      const chapter = Data.CHAPTERS.find(item => item.id === profile.notebookRecent.chapterId);
-      appendCard(box, `Dernier message · ${chapter?.title || ''}`, profile.notebookRecent.text);
-    }
-  }
-
-  function openPanel(kind, returnTo = 'title') {
-    cancelRemapping();
-    const panel = $('#panel');
-    const title = $('#panel-title');
-    const box = $('#panel-content');
-    lastFocused = document.activeElement;
-    panel.dataset.returnTo = returnTo;
-    panel.dataset.kind = kind;
-    panel.dataset.parent = kind === 'chapters' ? 'campaign' : '';
-    panel.classList.add('open');
-    box.replaceChildren();
-    input.reset();
-    if (returnTo === 'pause' || returnTo === 'game') {
-      if (game) game.mode = 'paused';
-      audio.suspend(true);
-      $('#pause-overlay').classList.remove('open');
-    }
-
-    if (kind === 'campaign') {
-      title.textContent = 'Campagne';
-      const summary = document.createElement('p');
-      summary.className = 'journal-lead';
-      summary.textContent = formatSaveSummary(storage.getSave());
-      const actions = document.createElement('div');
-      actions.className = 'campaign-actions';
-      actions.innerHTML = '<button data-campaign="new" class="primary">Nouvelle expédition</button><button data-campaign="chapters">Rejouer un chapitre</button>';
-      box.append(summary, actions);
-      $('[data-campaign="new"]').onclick = () => showPrologue();
-      $('[data-campaign="chapters"]').onclick = () => openPanel('chapters');
-    } else if (kind === 'chapters') {
-      title.textContent = 'Chapitres';
-      const grid = document.createElement('div');
-      grid.className = 'panel-grid';
-      Data.CHAPTERS.forEach((chapter, index) => {
-        const button = document.createElement('button');
-        button.className = 'panel-item chapter-card';
-        button.disabled = index >= profile.unlocked;
-        const heading = document.createElement('strong');
-        const paragraph = document.createElement('span');
-        heading.textContent = chapter.title;
-        paragraph.textContent = button.disabled ? 'Verrouillé' : chapter.intro;
-        button.append(heading, paragraph);
-        button.addEventListener('click', () => {
-          const launch = () => { closePanel(false); begin(index); };
-          if (storage.getSave()) requestConfirmation('Rejouer ce chapitre ?',
-            `Expédition en cours : ${formatSaveSummary(storage.getSave())}. Rejouer ${chapter.title} remplacera cette progression. Votre collection reste conservée. Vous pouvez exporter la campagne depuis Sauvegardes.`,
-            'Rejouer le chapitre', launch);
-          else launch();
-        });
-        grid.append(button);
-      });
-      box.append(grid);
-    } else if (kind === 'archives') {
-      title.textContent = 'Collection';
-      renderCollection(box);
-    } else if (kind === 'options') {
-      title.textContent = 'Options';
-      box.innerHTML = `
-        <nav class="options-tabs" role="tablist" aria-label="Catégories des options">${[['display', 'Image'], ['audio', 'Son'], ['access', 'Accessibilité'], ['controls', 'Jeu et commandes']].map(([key, label]) => `<button type="button" id="tab-${key}" role="tab" data-options-tab="${key}" aria-controls="options-${key}">${label}</button>`).join('')}</nav>
-        <section id="options-display" role="tabpanel" aria-labelledby="tab-display" data-options-section="display">
-          <label class="option-row"><span>Luminosité<output id="value-brightness" for="opt-brightness"></output></span><input id="opt-brightness" type="range" min=".7" max="1.6" step=".05" value="${profile.options.brightness}"></label>
-          <div class="calibration-preview" role="img" aria-label="Mire de luminosité : trois soleils de plus en plus clairs"><span>☼</span><span>☼</span><span>☼</span></div>
-          <p class="option-help">Réglez votre écran et la luminosité pour distinguer à peine le soleil central. Celui de droite doit rester visible. En pause, le temple reflète votre réglage ; la portée des lampes reste identique.</p>
-          <label class="option-row"><span>Champ de vision<output id="value-fov" for="opt-fov"></output></span><input id="opt-fov" type="range" min="55" max="85" value="${profile.options.fov}"></label>
-          <label class="option-row">Qualité du rendu<select id="opt-quality"><option value="auto">Automatique</option><option value="low">Économie mobile</option><option value="high">Haute</option></select></label>
-        </section>
-        <section id="options-audio" role="tabpanel" aria-labelledby="tab-audio" data-options-section="audio">
-          <label class="option-row"><span>Volume<output id="value-volume" for="opt-volume"></output></span><input id="opt-volume" type="range" min="0" max="1" step=".05" value="${profile.options.volume}"></label>
-          ${[['effectsVolume', 'Effets et signaux'], ['ambienceVolume', 'Ambiance'], ['voiceVolume', 'Voix d’Aziz']].map(([key, label]) => `<label class="option-row"><span>${label}<output id="value-${key}" for="opt-${key}"></output></span><input id="opt-${key}" type="range" min="0" max="1" step=".05" value="${profile.options[key]}"></label>`).join('')}
-          ${[['subtitles', 'Sous-titres des voix'], ['voices', 'Voix françaises locales'], ['reduceDynamicRange', 'Réduire la dynamique des sons']].map(([key, label]) => `<label class="option-row">${label}<input id="opt-${key}" type="checkbox" ${profile.options[key] ? 'checked' : ''}></label>`).join('')}
-          <p id="voice-availability" class="option-help"></p>
-          <div class="save-actions"><button type="button" data-audio-preview="effects">Écouter les effets</button><button type="button" data-audio-preview="ambience">Écouter l’ambiance</button><button type="button" data-audio-preview="voice">Écouter Aziz</button></div>
-          <p id="audio-preview-status" class="option-help" role="status"></p>
-          <p class="option-help">Les indices restent lisibles sans son. Si aucune voix française locale n’est disponible, les répliques sont affichées. La préécoute conserve la partie en pause.</p>
-        </section>
-        <section id="options-access" role="tabpanel" aria-labelledby="tab-access" data-options-section="access">
-          ${[['directionCues', 'Repères directionnels textuels'], ['reduceMotion', 'Réduction des mouvements'], ['reduceFlashes', 'Réduire les flashs lumineux'], ['largeText', 'Texte agrandi'], ['highContrast', 'Contraste renforcé']].map(([key, label]) => `<label class="option-row">${label}<input id="opt-${key}" type="checkbox" ${profile.options[key] ? 'checked' : ''}></label>`).join('')}
-        </section>
-        <section id="options-controls" role="tabpanel" aria-labelledby="tab-controls" data-options-section="controls">
-          <label class="option-row"><span>Difficulté<small id="difficulty-description"></small></span><select id="opt-difficulty">${Object.entries(Data.DIFFICULTIES).map(([key, value]) => `<option value="${key}" ${profile.difficulty === key ? 'selected' : ''}>${value.name}</option>`).join('')}</select></label>
-          <label class="option-row"><span>Sensibilité<output id="value-sensitivity" for="opt-sensitivity"></output></span><input id="opt-sensitivity" type="range" min=".3" max="2" step=".1" value="${profile.options.sensitivity}"></label>
-          <p class="option-help" data-controls-help></p>
-          <p class="option-help">Manette : haut / bas pour parcourir, gauche / droite pour régler une valeur, A / Croix pour valider, B / Rond pour revenir.</p>
-          <h3>Commandes tactiles</h3>
-          <label class="option-row"><span>Taille des commandes<output id="value-touch-scale" for="opt-touch-scale"></output></span><input id="opt-touch-scale" type="range" min=".85" max="1.25" step=".05" value="${profile.options.touchScale}"></label>
-          <label class="option-row">Côté des actions<select id="opt-touch-side"><option value="right">Droite · déplacement à gauche</option><option value="left">Gauche · déplacement à droite</option></select></label>
-          <label class="option-row">Course tactile<select id="opt-touch-sprint"><option value="toggle">Appuyer pour activer / arrêter</option><option value="hold">Maintenir pour courir</option></select></label>
-          <p class="option-help">En mode bascule, un second appui sur COURIR arrête la course. La pause la désactive. Le déplacement, la visée et une action restent indépendants.</p>
-          <h3>Touches du clavier</h3>
-          <p class="option-help">Choisissez une action puis une touche simple. Les lettres correspondent aux positions physiques WASD / ZQSD. Échap reste disponible pour la pause et le retour des menus.</p>
-          <div class="binding-grid">${Object.entries(ACTIONS).map(([key, action]) => `<div class="binding-row"><span id="binding-label-${key}">${action.title}</span><button type="button" data-remap="${key}" aria-labelledby="binding-label-${key} binding-key-${key}" id="binding-key-${key}">${actionKeys(profile, key).map(keyLabel).join(' / ')}</button></div>`).join('')}</div>
-          <p id="binding-status" class="option-help" role="status"></p><button type="button" id="reset-bindings">Rétablir les touches d’origine</button>
-        </section>`;
-      $('#opt-quality').value = profile.options.quality;
-      $('#opt-touch-side').value = profile.options.touchSide;
-      $('#opt-touch-sprint').value = profile.options.touchSprint;
-      bindRemapping(box);
-      const updateDescription = () => {
-        $('#difficulty-description').textContent = Data.DIFFICULTIES[$('#opt-difficulty').value].description;
-        $('#value-volume').textContent = `${Math.round(profile.options.volume * 100)} %`;
-        for (const key of ['effectsVolume', 'ambienceVolume', 'voiceVolume', 'brightness']) $(`#value-${key}`).textContent = `${Math.round(profile.options[key] * 100)} %`;
-        const localVoice = audio.localVoice();
-        $('#voice-availability').textContent = localVoice ? `Voix locale : ${localVoice.name}` : 'Voix française locale indisponible · les répliques restent écrites.';
-        $('#value-fov').textContent = `${profile.options.fov}°`;
-        $('#value-sensitivity').textContent = `${profile.options.sensitivity.toFixed(1)}×`;
-        $('#value-touch-scale').textContent = `${Math.round(profile.options.touchScale * 100)} %`;
-      };
-      updateDescription();
-      box.querySelectorAll('[data-audio-preview]').forEach(button => {
-        button.onclick = () => {
-          if (button.dataset.audioPreview === 'voice' && !profile.options.voices) {
-            $('#audio-preview-status').textContent = 'Activez les voix françaises locales pour cette préécoute.';
-            return;
-          }
-          $('#audio-preview-status').textContent = 'Préécoute · votre progression reste en pause.';
-          if (!audio.preview(button.dataset.audioPreview)) $('#audio-preview-status').textContent = 'Audio indisponible sur cet appareil.';
-        };
-      });
-      const selectSection = key => {
-        cancelRemapping();
-        optionsSection = key;
-        box.querySelectorAll('[data-options-section]').forEach(section => { section.hidden = section.dataset.optionsSection !== key; });
-        box.querySelectorAll('[data-options-tab]').forEach(button => {
-          const selected = button.dataset.optionsTab === key;
-          button.setAttribute('aria-selected', String(selected));
-          button.tabIndex = selected ? 0 : -1;
-        });
-      };
-      box.querySelectorAll('[data-options-tab]').forEach(button => {
-        button.onclick = () => selectSection(button.dataset.optionsTab);
-        button.addEventListener('keydown', event => {
-          if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
-          event.preventDefault();
-          event.stopPropagation();
-          const tabs = [...box.querySelectorAll('[data-options-tab]')];
-          const index = tabs.indexOf(button);
-          const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : (index + (event.key === 'ArrowLeft' ? -1 : 1) + tabs.length) % tabs.length;
-          selectSection(tabs[next].dataset.optionsTab);
-          tabs[next].focus();
-        });
-      });
-      selectSection(optionsSection);
-      const updateOptions = () => {
-        const previousDifficulty = profile.difficulty;
-        profile.difficulty = $('#opt-difficulty').value;
-        if (game?.level && ['playing', 'paused'].includes(game.mode) && previousDifficulty !== profile.difficulty) {
-          game.trackDifficulty();
-          game.save(true);
-        }
-        profile.options.volume = +$('#opt-volume').value;
-        for (const key of ['effectsVolume', 'ambienceVolume', 'voiceVolume', 'brightness']) profile.options[key] = +$(`#opt-${key}`).value;
-        profile.options.sensitivity = +$('#opt-sensitivity').value;
-        profile.options.fov = +$('#opt-fov').value;
-        profile.options.quality = $('#opt-quality').value;
-        profile.options.touchScale = +$('#opt-touch-scale').value;
-        profile.options.touchSide = $('#opt-touch-side').value;
-        profile.options.touchSprint = $('#opt-touch-sprint').value;
-        for (const key of ['subtitles', 'voices', 'directionCues', 'reduceMotion', 'reduceFlashes', 'reduceDynamicRange', 'largeText', 'highContrast']) profile.options[key] = $(`#opt-${key}`).checked;
-        storage.saveProfile(profile);
-        applyOptions();
-        updateDescription();
-      };
-      box.querySelectorAll('input, select').forEach(element => {
-        element.addEventListener('change', updateOptions);
-        if (element.type === 'range') element.addEventListener('input', updateOptions);
-      });
-    } else if (kind === 'save') {
-      title.textContent = 'Sauvegardes';
-      if (game?.level && returnTo === 'pause') game.save(true);
-      const explanation = document.createElement('p');
-      explanation.textContent = 'Le dossier JSON conserve campagne, options, touches personnalisées, carnet, archives, succès et fins. Une collection sans campagne active peut aussi être transférée.';
-      const area = document.createElement('textarea');
-      area.id = 'save-json';
-      area.setAttribute('aria-label', 'Dossier de sauvegarde JSON');
-      area.className = 'save-area';
-      area.spellcheck = false;
-      area.value = storage.export();
-      const actions = document.createElement('div');
-      actions.className = 'save-actions';
-      actions.innerHTML = '<button id="copy-save">Copier</button><button id="download-save">Télécharger</button><label class="file-button">Choisir un fichier<input id="save-file" type="file" accept="application/json,.json"></label><button id="import-save" class="primary">Importer le JSON</button>';
-      const status = document.createElement('p');
-      status.id = 'save-status';
-      status.setAttribute('role', 'status');
-      box.append(explanation, area, actions, status);
-      if (storage.degraded) status.textContent = 'Stockage persistant indisponible: les données restent exportables pendant cette session.';
-      $('#copy-save').onclick = async () => {
-        try {
-          await navigator.clipboard.writeText(area.value);
-          status.textContent = 'Export copié.';
-        } catch {
-          area.select();
-          status.textContent = 'Texte sélectionné: copiez-le manuellement.';
-        }
-      };
-      $('#download-save').onclick = () => {
-        const url = URL.createObjectURL(new Blob([area.value], { type: 'application/json' }));
-        const link = document.createElement('a');
-        link.href = url;
-        link.download = `aziz-v1.2.0-${new Date().toISOString().slice(0, 10)}.json`;
-        link.click();
-        URL.revokeObjectURL(url);
-        status.textContent = 'Dossier de sauvegarde téléchargé.';
-      };
-      $('#save-file').onchange = async event => {
-        const file = event.target.files?.[0];
-        if (file) area.value = await file.text();
-      };
-      $('#import-save').onclick = () => {
-        try {
-          const importText = area.value;
-          const preview = storage.prepareImport(importText);
-          const commitImport = () => {
-            const imported = storage.import(importText);
-            Object.assign(profile, imported.profile);
-            if (!profile.achievements.includes('collection')) profile.achievements.push('collection');
-            storage.saveProfile(profile);
-            // Un ancien objet Game ne doit plus pouvoir réécrire la campagne importée.
-            if (game) { game.mode = 'title'; game.level = null; game.ritual = null; game.challenge = null; }
-            applyOptions();
-            showTitle();
-            openPanel('save');
-            $('#save-status').textContent = imported.save ? 'Campagne importée. Le bouton Continuer est prêt.' :
-              storage.getSave() ? 'Collection et options importées · campagne locale conservée.' : 'Collection et options importées.';
-          };
-          if (preview.save && storage.getSave()) requestConfirmation('Remplacer la campagne ?',
-            `Expédition locale : ${formatSaveSummary(storage.getSave())}. Le dossier importé reprend ${Data.CHAPTERS[preview.save.chapterIndex].title} et remplacera votre progression et votre collection locales. Annulez pour exporter d’abord votre sauvegarde actuelle.`,
-            'Importer ce dossier', commitImport);
-          else commitImport();
-        } catch (error) {
-          status.textContent = error.message;
-        }
-      };
-    } else if (kind === 'journal') {
-      title.textContent = 'Journal de l’expédition';
-      const chapter = game?.level;
-      const projector = game ? projectorState(game.aziz) : null;
-      const journalHint = Data.DIFFICULTIES[profile.difficulty].hints ? chapter?.hint : 'Le temple ne livre aucune directive dans cette difficulté.';
-      box.innerHTML = `
-        <div class="journal-lead"><p class="eyebrow">PLATEAU DE GIZEH · NOVEMBRE 1926 · EXPÉDITION FICTIONNELLE</p><h3>${chapter?.objective || 'Campagne'}</h3><p>${journalHint || 'Retrouvez les dix-huit relevés et gardez Aziz éveillé.'}</p></div>
-        <div class="journal-stats"><span>Progression <b>${game?.objectiveCount || 0}/${chapter?.target || 0}</b></span><span>Lien <b>${Math.ceil(projector?.link || 0)}%</b></span><span>Confiance <b>${Math.round(game?.aziz?.trust || 0)}</b></span><span>Corruption <b>${Math.round(game?.aziz?.corruption || 0)}</b></span></div>
-        <div id="notebook"></div>
-        <h3>Doctrine de lumière</h3><p><b data-action-hint="signal"></b> : transmettre Soleil — Silence — Soleil et changer le projecteur. <b>Focalisé</b> charge et brûle; <b>Balayage</b> révèle; <b>Rempart</b> protège à courte portée. <b data-action-hint="call"></b> réveille Aziz mais produit un bruit puissant.</p>
-        <h3>Menaces relevées</h3><div id="threat-notes" class="panel-grid"></div>
-        <h3>Commandes</h3><p data-controls-help></p>`;
-      renderNotebook($('#notebook'));
-      const notes = $('#threat-notes');
-      for (const threat of Object.values(Data.THREATS)) appendCard(notes, threat.name, threat.behavior);
-    }
-
-    refreshActionHints();
-    syncModalState();
-    requestAnimationFrame(() => { if ($$('.overlay.open').at(-1) === panel) $('[data-close]').focus(); });
-  }
-
-  function closePanel(restoreFocus = true) {
-    cancelRemapping();
-    const panel = $('#panel');
-    const returnTo = panel.dataset.returnTo;
-    if (restoreFocus && panel.dataset.parent) {
-      openPanel(panel.dataset.parent, returnTo);
-      return;
-    }
-    panel.classList.remove('open');
-    input.reset();
-    if (returnTo === 'prologue') {
-      showPrologue(true);
-    } else if (returnTo === 'pause' && game) {
-      game.mode = 'paused';
-      $('#pause-overlay').classList.add('open');
-      syncModalState();
-      $('[data-pause-action="resume"]').focus();
-    } else if (returnTo === 'game' && game) {
-      game.mode = 'playing';
-      audio.suspend(false);
-      syncModalState();
-      canvas.focus();
-    } else if (restoreFocus) {
-      syncModalState();
-      if (lastFocused?.isConnected && lastFocused.getClientRects().length) lastFocused.focus();
-      else $('[data-menu="campaign"]').focus();
-    }
-    syncModalState();
-  }
-
-  function trapFocus(event) {
-    if (event.key !== 'Tab') return;
-    const overlay = $$('.overlay.open').at(-1);
-    if (!overlay) return;
-    const focusable = [...overlay.querySelectorAll('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea, [href], [tabindex]:not([tabindex="-1"])')]
-      .filter(element => element.tabIndex !== -1 && element.getClientRects().length);
-    if (!focusable.length) return;
-    const first = focusable[0];
-    const last = focusable.at(-1);
-    if (event.shiftKey && document.activeElement === first) {
-      event.preventDefault();
-      last.focus();
-    } else if (!event.shiftKey && document.activeElement === last) {
-      event.preventDefault();
-      first.focus();
-    }
-  }
-
-  const uiGamepadHeld = new Map();
-  const uiGamepadEdge = (key, held) => {
-    const edge = held && !uiGamepadHeld.get(key);
-    uiGamepadHeld.set(key, held);
-    return edge;
-  };
-
-  function pollUiGamepad() {
-    const pad = connectedGamepad();
-    input.observeGamepad(pad);
-    const overlay = $$('.overlay.open').at(-1);
-    const root = overlay || ($('#title-screen').classList.contains('active') ? $('#title-screen') : null);
-    if (pad) {
-      const up = pad.buttons[12]?.pressed || (pad.axes[1] || 0) < -.6;
-      const down = pad.buttons[13]?.pressed || (pad.axes[1] || 0) > .6;
-      const left = pad.buttons[14]?.pressed || (pad.axes[0] || 0) < -.6;
-      const right = pad.buttons[15]?.pressed || (pad.axes[0] || 0) > .6;
-      const upEdge = uiGamepadEdge('up', up);
-      const downEdge = uiGamepadEdge('down', down);
-      const leftEdge = uiGamepadEdge('left', left);
-      const rightEdge = uiGamepadEdge('right', right);
-      let moveBack = upEdge || leftEdge;
-      let moveForward = downEdge || rightEdge;
-      const confirm = uiGamepadEdge('confirm', pad.buttons[0]?.pressed === true);
-      const cancel = uiGamepadEdge('cancel', pad.buttons[1]?.pressed === true);
-      const pause = uiGamepadEdge('pause', pad.buttons[9]?.pressed === true);
-      if (root) {
-        const focused = document.activeElement;
-        if ((leftEdge || rightEdge) && root.contains(focused)) {
-          const direction = rightEdge ? 1 : -1;
-          if (focused.matches('input[type="range"]')) {
-            if (direction > 0) focused.stepUp();
-            else focused.stepDown();
-            focused.dispatchEvent(new Event('change', { bubbles: true }));
-            moveBack = upEdge;
-            moveForward = downEdge;
-          } else if (focused.matches('select')) {
-            focused.selectedIndex = clamp(focused.selectedIndex + direction, 0, focused.options.length - 1);
-            focused.dispatchEvent(new Event('change', { bubbles: true }));
-            moveBack = upEdge;
-            moveForward = downEdge;
-          } else if (focused.matches('[role="tab"]')) {
-            const tabs = [...focused.parentElement.querySelectorAll('[role="tab"]')];
-            const next = tabs[(tabs.indexOf(focused) + direction + tabs.length) % tabs.length];
-            next.click();
-            next.focus();
-            moveBack = upEdge;
-            moveForward = downEdge;
-          }
-        }
-        const focusable = [...root.querySelectorAll('button:not([disabled]):not([hidden]),input:not([disabled]),select:not([disabled]),textarea,[tabindex]:not([tabindex="-1"])')]
-          .filter(element => element.tabIndex !== -1 && element.getClientRects().length);
-        if ((moveBack || moveForward) && focusable.length) {
-          const current = focusable.indexOf(document.activeElement);
-          const delta = moveBack ? -1 : 1;
-          focusable[(current < 0 ? 0 : current + delta + focusable.length) % focusable.length].focus();
-        }
-        if (confirm && root.contains(document.activeElement)) document.activeElement.click?.();
-        if (cancel || pause) {
-          if ($('#confirm-overlay').classList.contains('open')) closeConfirmation();
-          else if ($('#prologue-overlay').classList.contains('open')) $('#cancel-expedition').click();
-          else if ($('#panel').classList.contains('open')) closePanel();
-          else if ($('#pause-overlay').classList.contains('open')) game?.togglePause();
-          else if ($('#ending-overlay').classList.contains('open')) showTitle();
-        }
-      }
-    } else uiGamepadHeld.clear();
-    requestAnimationFrame(pollUiGamepad);
-  }
-
-  $$('.main-menu button[data-menu]').forEach(button => button.addEventListener('click', () => {
-    const action = button.dataset.menu;
-    if (action === 'new') showPrologue();
-    else if (action === 'continue') {
-      const save = storage.getSave();
-      if (save) begin(save.chapterIndex, save);
-    } else openPanel(action);
-  }));
-
-  $('#begin-expedition').onclick = () => {
-    profile.difficulty = expeditionDifficulty;
-    storage.saveProfile(profile);
-    storage.clear();
-    $('#prologue-overlay').classList.remove('open');
-    begin(0);
-  };
-  $('#cancel-expedition').onclick = () => {
-    $('#prologue-overlay').classList.remove('open');
-    openPanel('campaign');
-  };
-  $('#expedition-comfort').onclick = () => {
-    $('#prologue-overlay').classList.remove('open');
-    optionsSection = 'access';
-    openPanel('options', 'prologue');
-  };
-  $('#confirm-cancel').onclick = () => closeConfirmation();
-  $('#confirm-accept').onclick = () => closeConfirmation(true);
-  $('[data-close]').onclick = () => closePanel();
-  $('#panel').addEventListener('click', event => {
-    if (event.target === $('#panel')) closePanel();
-  });
-  $$('[data-pause-action]').forEach(button => button.onclick = () => {
-    const action = button.dataset.pauseAction;
-    if (action === 'resume') game.togglePause();
-    if (action === 'journal') openPanel('journal', 'pause');
-    if (['options', 'archives', 'save'].includes(action)) openPanel(action, 'pause');
-    if (action === 'checkpoint') {
-      requestConfirmation('Revenir au point de contrôle ?',
-        'La progression depuis ce point de contrôle sera perdue. Votre collection reste conservée.',
-        'Revenir au point de contrôle', () => {
-          $('#pause-overlay').classList.remove('open');
-          game.loadChapter(game.checkpoint.chapterIndex, game.checkpointState(), true);
-          game.mode = 'playing';
-          audio.suspend(false);
-          input.reset();
-          syncModalState();
-          canvas.focus();
-        });
-    }
-    if (action === 'title') showTitle();
-  });
-  $('#ending-return').onclick = showTitle;
-  addEventListener('resize', () => {
-    game?.resize(true);
-    if (game?.level && game.mode === 'paused') game.render();
-  });
-  addEventListener('beforeunload', () => {
-    if (game && ['playing', 'paused'].includes(game.mode)) game.save(true);
-  });
-  addEventListener('contextmenu', event => {
-    if ($('#game-screen').classList.contains('active')) event.preventDefault();
-  });
-  addEventListener('keydown', event => {
-    if (remappingAction) {
-      if (event.code === 'Tab') { cancelRemapping(); return; }
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      if (event.repeat) return;
-      if (event.code === 'Escape') { cancelRemapping(); return; }
-      const error = event.ctrlKey || event.metaKey || event.altKey ? 'Utilisez une touche simple, sans Ctrl, Alt ni commande système.' : remapBinding(profile, remappingAction, event.code);
-      if (error) { $('#binding-status').textContent = error; return; }
-      const title = ACTIONS[remappingAction].title;
-      storage.saveProfile(profile);
-      cancelRemapping(`${title} : ${keyLabel(event.code)}. Enregistré.`);
-      input.reset();
-      input.setDevice('keyboard');
-      refreshActionHints();
-      return;
-    }
-    if (event.repeat && (event.key === 'Escape' || actionKeys(profile, 'pause').includes(event.code))) {
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      return;
-    }
-    trapFocus(event);
-    if (event.key === 'Escape' && $('#confirm-overlay').classList.contains('open')) {
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      closeConfirmation();
-    } else if (event.key === 'Escape' && $('#prologue-overlay').classList.contains('open')) {
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      $('#cancel-expedition').click();
-    } else if (event.key === 'Escape' && $('#panel').classList.contains('open')) {
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      closePanel();
-    } else if ((event.key === 'Escape' || actionKeys(profile, 'pause').includes(event.code)) && game?.mode === 'paused' && $('#pause-overlay').classList.contains('open')) {
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      game.togglePause();
-    } else if (['ArrowUp', 'ArrowDown'].includes(event.key) && event.target?.matches?.('button')) {
-      const root = $$('.overlay.open').at(-1) || ($('#title-screen').classList.contains('active') ? $('#title-screen') : null);
-      if (root?.contains(event.target)) {
-        const focusable = [...root.querySelectorAll('button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea')]
-          .filter(element => element.tabIndex !== -1 && element.getClientRects().length);
-        const index = focusable.indexOf(event.target);
-        const next = (index + (event.key === 'ArrowDown' ? 1 : -1) + focusable.length) % focusable.length;
-        if (focusable[next]) { event.preventDefault(); focusable[next].focus(); }
-      }
-    }
-  }, true);
-  document.addEventListener('pointerlockchange', () => {
-    if (document.pointerLockElement !== canvas && game?.mode === 'playing' && input.lastDevice === 'mouse') game.togglePause();
-  });
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden && game?.mode === 'playing') game.togglePause();
-    audio.suspend(document.hidden || (game && game.mode !== 'playing'));
-  });
-  addEventListener('beforeinstallprompt', event => {
-    event.preventDefault();
-    deferredInstall = event;
-    $('#install-game').hidden = false;
-  });
-  $('#install-game').onclick = async () => {
-    if (!deferredInstall) return;
-    await deferredInstall.prompt();
-    deferredInstall = null;
-    $('#install-game').hidden = true;
-  };
-
-  applyOptions();
-  $$('[data-build-revision]').forEach(node => { node.textContent = window.AZIZ_RELEASE?.revision || 'révision locale'; });
-  updateContinueButton();
-  requestAnimationFrame(pollUiGamepad);
-  if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-    addEventListener('load', () => navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }).then(registration => {
-      const notifyUpdate = () => { if (registration.waiting && navigator.serviceWorker.controller) $('#update-ready').hidden = false; };
-      notifyUpdate();
-      registration.addEventListener('updatefound', () => {
-        registration.installing?.addEventListener('statechange', notifyUpdate);
-      });
-    }).catch(() => {}));
-  }
-  const testMode = new URLSearchParams(location.search).get('test');
-  if (testMode === 'game') begin(0);
-  else {
-    document.documentElement.dataset.testReady = 'true';
-    $(`[data-menu="${storage.getSave() ? 'continue' : 'campaign'}"]`).focus();
-  }
+  window.AZIZ_GAME = Object.freeze({ Game, ui });
 })();

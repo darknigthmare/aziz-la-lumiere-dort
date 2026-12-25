@@ -2,8 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
+import { loadEngine } from './helpers/engine.mjs';
 
-const [data, mechanics, visuals, source] = await Promise.all(['src/data.js', 'src/mechanics.js', 'src/visuals.js', 'src/game.js'].map(path => readFile(new URL(`../${path}`, import.meta.url), 'utf8')));
+const source = await readFile(new URL('../src/interface.js', import.meta.url), 'utf8');
 
 function environment(voices = [{ name: 'Locale française', lang: 'fr-FR', localService: true }]) {
   const spoken = [], timers = [], gains = [], fallbacks = [];
@@ -35,15 +36,12 @@ function environment(voices = [{ name: 'Locale française', lang: 'fr-FR', local
     SpeechSynthesisUtterance: class { constructor(text) { this.text = text; } },
     speechSynthesis: { getVoices: () => voices, cancel() { cancellations++; }, speak(item) { spoken.push(item); }, addEventListener() {} }
   });
-  vm.runInContext('globalThis.window = globalThis;', context);
-  vm.runInContext(data, context); vm.runInContext(mechanics, context);
-  vm.runInContext(visuals, context);
-  vm.runInContext(`${source.slice(source.indexOf("  'use strict';"), source.indexOf('  class Input {'))}\n${source.slice(source.indexOf('  class Game {'), source.indexOf('  const storage = new Storage();'))}\nglobalThis.TEST = { Storage, AudioEngine, Game };`, context);
-  const profile = new context.TEST.Storage().normalizeProfile({ options: { voices: true } });
-  const audio = new context.TEST.AudioEngine(profile);
+  const engine = loadEngine(context);
+  const profile = new engine.Storage().normalizeProfile({ options: { voices: true } });
+  const audio = new engine.AudioEngine(profile);
   audio.onVoiceFallback = text => fallbacks.push(text);
   audio.suspend(false);
-  return { audio, profile, spoken, fallbacks, timers, gains, element, context, Storage: context.TEST.Storage, Game: context.TEST.Game,
+  return { audio, profile, spoken, fallbacks, timers, gains, element, context, Storage: engine.Storage, Game: engine.Game,
     get cancellations() { return cancellations; }, get suspended() { return suspended; } };
 }
 
@@ -123,7 +121,7 @@ function installGameFallback(env) {
   env.context.reviewAudio = env.audio;
   const start = source.indexOf('  audio.onVoiceFallback = text => {');
   const end = source.indexOf('\n  };', start) + '\n  };'.length;
-  vm.runInContext(`const game = reviewGame; const audio = reviewAudio; ${source.slice(start, end)}`, env.context);
+  vm.runInContext(`const Texts = AZIZ_TEXTS, { $ } = AZIZ_PROFILE; const game = reviewGame; const audio = reviewAudio; ${source.slice(start, end)}`, env.context);
   return game;
 }
 
@@ -170,4 +168,22 @@ test('WD-041 : une nouvelle replique sans voix locale invalide aussi une ancienn
   env.audio.voice('Réplique actuelle écrite.');
   env.spoken[0].onerror({ error: 'synthesis-failed' });
   assert.deepEqual(env.fallbacks, ['Réplique actuelle écrite.']);
+});
+
+test('Sommeil : la manivelle se tait et la berceuse commence dès l’assoupissement, puis s’arrête net au réveil', () => {
+  const { audio } = environment(), notes = [], cranks = [];
+  audio.resetTimeline();
+  audio.pluck = frequency => notes.push(frequency);
+  audio.tone = () => cranks.push(1);
+  audio.noise = () => {};
+  audio.updateAziz(0, 1, 80, 'awake');
+  audio.updateAziz(1, 1, 80, 'drowsy');
+  assert.equal(notes.length, 1);
+  const before = cranks.length;
+  audio.updateAziz(9, 1, 80, 'asleep');
+  assert.equal(cranks.length, before);
+  assert.equal(notes.length, 2);
+  audio.updateAziz(9.7, 1, 80, 'awake');
+  audio.updateAziz(10.5, 0, 80, 'awake');
+  assert.equal(notes.length, 2);
 });

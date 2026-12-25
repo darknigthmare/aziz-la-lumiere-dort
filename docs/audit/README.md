@@ -12,11 +12,13 @@ Le livrable central est [AZIZ_Audit_Complet_2026-11-04.xlsx](AZIZ_Audit_Complet_
 
 | État du suivi | Lignes | Portée |
 |---|---:|---|
-| Corrigé et vérifié | 23 | Règles ciblées exécutées avec succès dans Node/VM ; aucune validation matérielle implicite |
-| Implémenté — recette visuelle restante | 29 | Code intégré et contrôles automatisés ; lecture, confort ou parcours réel encore à valider |
-| Partiellement implémenté | 3 | Une partie livrée, suite explicitement décrite |
-| À planifier | 17 | Chantier ouvert |
+| Corrigé et vérifié | 24 | Règles ciblées exécutées avec succès dans Node/VM ; aucune validation matérielle implicite |
+| Implémenté — recette visuelle restante | 41 | Code intégré et contrôles automatisés ; lecture, confort ou parcours réel encore à valider |
+| Partiellement implémenté | 6 | Une partie livrée, suite explicitement décrite |
+| À planifier | 1 | Chantier ouvert : WD-043, parties humaines |
 | **Total** | **72** | Aucun pourcentage de complétude globale du jeu n’est calculé |
+
+**Suivi du 22 décembre 2026 (PR #9).** Seize chantiers « À planifier » ont changé d’état : WD-001, 002, 003, 004, 005, 007, 014, 015, 017, 038, 042 et GP-019 sont implémentés et attendent une recette humaine ; WD-012, WD-033 et RT-007 sont partiels ; RT-006, la séparation du moteur, est vérifié par comparaison avant/après. Pour les autres, les preuves sont des tests Node, des captures et un joueur automatique, pas une partie jouée par une personne.
 
 La nature des actions reste **24 corrections, 33 améliorations et 15 ajouts** ; les priorités restent **25 P1, 44 P2 et 3 P3**. Les efforts du registre sont des estimations, pas des délais garantis.
 
@@ -93,7 +95,7 @@ Le diagnostic a confirmé git, uvx et Codex disponibles ; Claude Code et les int
 
 Les tests VM emploient des méthodes réelles et des dépendances simulées. Ils ne valident pas les pixels, une campagne jouée, l’écoute, la manette physique, le confort tactile, la migration PWA réelle ou les performances du matériel. L’état **READY** d’un déploiement prouve la livraison de l’artefact, pas ces parcours.
 
-Les 17 chantiers encore à planifier couvrent notamment l’architecture propre à chaque chapitre, la lumière réfléchie visible, la mise en scène du puits et des souvenirs, l’arène finale, les décors modulaires, l’animation des intentions, l’explication diégétique du faisceau, les budgets de performance, l’économie de lumière et les recettes humaines. Le registre conserve pour chacun critères, dépendances et effort estimé.
+Le seul chantier encore à planifier est la recette humaine de quatre styles de jeu (WD-043). Le registre en conserve critères, dépendances et effort estimé.
 
 ```bash
 npm run release:prepare

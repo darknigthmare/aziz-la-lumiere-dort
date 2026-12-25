@@ -24,10 +24,13 @@ test('GP-012 : rejouer le même souvenir après un décès ne fabrique pas une d
   const env = environment(), game = createGame(env, 3);
   let object = game.level.objects.find(item => item.type === 'memory');
   faceObject(game, object);
-  game.checkpoint = game.snapshot();
+  const before = game.snapshot();
   game.handleObjective(object);
   game.callAziz();
   assert.equal(game.stats.correctResponses, 1);
+  assert.equal(game.checkpoint.objectStates[object.id].done, true, 'Un mécanisme accompli devient le point de reprise.');
+  // Revenir plus tôt reste possible par une ancienne sauvegarde : la réponse ne doit pas compter deux fois.
+  game.checkpoint = before;
   game.gameOver();
   env.timers.shift()();
   object = game.level.objects.find(item => item.id === object.id);

@@ -2,15 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
+import { loadEngine } from './helpers/engine.mjs';
 
 // Méthodes de production et événements simulés. Ces preuves ne prétendent pas
 // valider la mise en page, un vrai écran tactile ou une manette physique.
-const root = new URL('../', import.meta.url);
-const [dataSource, mechanicsSource, visualsSource, source] = await Promise.all(
-  ['src/data.js', 'src/mechanics.js', 'src/visuals.js', 'src/game.js'].map(path => readFile(new URL(path, root), 'utf8'))
-);
-const declarations = source.slice(source.indexOf("  'use strict';"), source.indexOf('  class AudioEngine {'));
-const classes = source.slice(source.indexOf('  class Input {'), source.indexOf('  const storage = new Storage();'));
+const source = await readFile(new URL('../src/interface.js', import.meta.url), 'utf8');
 
 function environment() {
   const nodes = new Map(), values = new Map(), listeners = new Map(), pads = [];
@@ -50,16 +46,11 @@ function environment() {
     navigator: { getGamepads: () => pads, maxTouchPoints: 0 }, matchMedia: () => ({ matches: false }),
     innerWidth: 320, innerHeight: 640, devicePixelRatio: 1,
     addEventListener(name, listener) { if (!listeners.has(name)) listeners.set(name, []); listeners.get(name).push(listener); },
-    localStorage: { getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, value), removeItem: key => values.delete(key) },
-    updateContinueButton() {}, syncModalState() {}, openPanel() {}
+    localStorage: { getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, value), removeItem: key => values.delete(key) }
   });
-  vm.runInContext('globalThis.window = globalThis;', context);
-  vm.runInContext(dataSource, context);
-  vm.runInContext(mechanicsSource, context);
-  vm.runInContext(visualsSource, context);
-  vm.runInContext(`${declarations}\n${classes}\nglobalThis.TEST = { Storage, Input, Game, Data, DEFAULT_STATS, DEFAULT_CHAPTER_STATS, DEFAULT_BINDINGS, normalizeBindings, remapBinding, actionKeys, actionCodes, actionLabel, collectionEntries, notebookEntries };`, context);
+  const engine = loadEngine(context);
   const fire = (name, event = {}) => { for (const listener of listeners.get(name) || []) listener({ preventDefault() {}, ...event }); };
-  return { ...context.TEST, context, nodes, node, buttons, pads, values, fire, document };
+  return { ...engine, context, nodes, node, buttons, pads, values, fire, document };
 }
 
 function activeGame(env, chapterIndex = 0) {
@@ -71,7 +62,7 @@ function activeGame(env, chapterIndex = 0) {
     aziz: { wake: 100, trust: 80, corruption: 0, sync: 80, mode: 'focus' },
     stats: structuredClone(env.DEFAULT_STATS), chapterStats: structuredClone(env.DEFAULT_CHAPTER_STATS),
     completedIds: new Set(), objectiveCount: 0, objectiveComplete: false, mode: 'playing', elapsed: 0,
-    flashTime: 0, callCooldown: 0, signalCooldown: 0, hitClock: 0, stepClock: 0, saveClock: 0, toastTimer: 0,
+    nod: { state: 'awake', clock: 0, time: 0, burst: 0, count: 0 }, flashTime: 0, callCooldown: 0, signalCooldown: 0, hitClock: 0, stepClock: 0, saveClock: 0, toastTimer: 0,
     director: { grace: 0, surge: 0, pressure: 0 },
     audio: { step() {}, tone() {}, update() {} }, updateRitual() {}, updateChallenge() {}, updateEnemies() {}, updateDirector() {}, updateHud() {}, checkExit() {},
     movePlayer(x, y) { this.player.x = x; this.player.y = y; }
@@ -251,12 +242,14 @@ test('WD-039 : charger une ancienne campagne récupère les inscriptions déjà 
 
 test('WD-040 : les trois difficultés expliquées se sélectionnent et se sauvegardent avant le départ', () => {
   const env = environment();
+  const engine = loadEngine(env.context);
+  Object.assign(env.context, engine.Mechanics, engine);
   const prologue = source.slice(source.indexOf('  function showPrologue('), source.indexOf('  function refreshActionHints('));
   const summary = source.slice(source.indexOf('  function formatSaveSummary('), source.indexOf('  function applyOptions('));
   const launch = source.slice(source.indexOf("  $('#begin-expedition').onclick ="), source.indexOf("  $('#cancel-expedition').onclick ="));
   vm.runInContext(`const storage = new Storage(); const profile = storage.getProfile();
     const input = { reset() {} }; let lastFocused; let expeditionDifficulty = profile.difficulty;
-    function refreshActionHints() {}
+    function refreshActionHints() {} function syncModalState() {}
     const launches = []; function begin(index) { launches.push({ index, difficulty: profile.difficulty }); }
     ${summary}\n${prologue}\n${launch}\nglobalThis.UI = { showPrologue, launches, profile, storage, formatSaveSummary };`, env.context);
   for (const key of Object.keys(env.Data.DIFFICULTIES)) {

@@ -1,8 +1,131 @@
-# Rendu Canvas — accessoires et ancrages
+# Rendu WebGL2 et repli Canvas
+
+Le jeu possède deux rendus. Le moteur WebGL2 dessine le temple par défaut ; le
+rendu Canvas2D d'origine, décrit plus bas, prend le relais si WebGL2 manque, si un
+programme échoue, si le contexte est perdu ou si l'appareil est trop lent. Il sert
+aussi pendant la compilation initiale et pour la qualité « Économie ». Aucune
+bibliothèque, aucun fichier graphique supplémentaire ni téléchargement n'est requis.
+
+| Fichier | Rôle |
+| --- | --- |
+| `src/atmosphere.js` | Météo, éclairs, astres, brèches du plafond, paliers et régulateur. Fonctions pures. |
+| `src/shaders.js` | Programmes GLSL. |
+| `src/renderer.js` | Ressources, diffusion en flux et enchaînement des passes. |
+
+## Techniques
+
+Les noms commerciaux de moteurs désignent ici une inspiration, pas une intégration :
+AZIZ n'embarque ni Lumen, ni Nanite, ni Unreal Engine.
+
+- **Ciel et nuages.** Un panorama 3D (Perlin-Worley, auto-ombrage vers la lune,
+  double diffusion) est recalculé par bandes puis fondu. Le même panorama éclaire
+  le temple par les brèches. Couverture, densité, vent et sable viennent de la météo.
+- **Météo.** Chaque chapitre a un cycle : nuit claire, voile, vent de sable, brume,
+  averse, orage. L'état dépend seulement du chapitre et du temps simulé ; il n'est pas
+  ajouté aux sauvegardes. Le sol reste mouillé après la pluie. Le tonnerre suit
+  l'éclair selon la distance. Aucun effet ne modifie les menaces ni les règles.
+- **Éclairage indirect.** Un cache d'irradiance de 4 × 4 sondes par case lance des
+  rayons à chaque image et réinjecte ses propres résultats : rebonds multiples de la
+  lampe, du projecteur, du magnésium, de la lune et du ciel.
+- **Rayon d'Aziz.** Trajet calculé au chargement (couloirs droits, un relais par virage).
+  Les dix segments les plus proches éclairent la scène et sont tracés par distance
+  exacte au regard, masqués par la profondeur ; le repli Canvas les masque par colonne.
+- **Volumes.** Brume, poussière, faisceaux et rayons de lune sont intégrés le long de
+  la vue ; pluie et sable restent sous les brèches.
+- **Diffusion des textures.** Une version 128² s'affiche aussitôt, puis les tuiles
+  fines de 256² arrivent une par image. La zone suivante est préparée ensuite et les
+  zones quittées sont libérées. Les matériaux sont synthétisés sur l'appareil.
+- **LOD.** Mipmaps anisotropes, parallaxe limitée aux surfaces proches, nombre de pas
+  des objets selon leur taille à l'écran, objets masqués ou minuscules ignorés.
+- **Résolution.** Le monde est calculé à une résolution interne puis reconstruit par
+  accumulation temporelle. En Automatique, le régulateur ajuste résolution et palier.
+- **Objets et menaces.** Volumes signés éclairés comme le décor, modelés dans le code :
+  visages, mains, drapés, pattes articulées, hiéroglyphes gravés, dorure et laque usées.
+  Le micro-relief n'est calculé que près du joueur. Ils font face au joueur, sauf pylône,
+  cloche, écho, bidon et décors, afin que cadrans et repères restent lisibles. Trois
+  décors s'y ajoutent sans être interactifs : gardien-chacal, sarcophage, vases canopes.
+- **Eau.** Bassins creusés dans la géométrie (margelle, marche, fond). Une simulation
+  d'ondes sur grille réagit aux pas, aux menaces, à la pluie et aux gouttes. La surface
+  combine réfraction, absorption selon l'épaisseur, reflets de l'image puis reflets
+  tracés, Fresnel et poussière de rive ; les caustiques éclairent le fond et les murs.
+  Lotus bleus et papyrus y poussent : décor seulement, on les traverse.
+- **Sommeil d'Aziz.** `aziz.dim` module la puissance du projecteur dans les deux rendus ;
+  endormi, il s'éteint et les yeux des menaces s'intensifient (`uDark`). Le portrait du HUD
+  et les scènes de fin partagent `drawAziz` (`src/visuals.js`), dessiné sans image.
+- **Défaite d'une menace.** Elle se dissout en braises pendant 1,6 s ; elle est déjà
+  inoffensive et cet état n'est pas sauvegardé.
+- **Colonnes.** Fûts papyriformes tracés avec les murs ; elles arrêtent lumière et regard.
+- **Coût.** Une sonde sur deux est recalculée par image, les rebonds traitent les colonnes
+  comme des cylindres, la brume est calculée au quart des pixels avec quatre occultants, et chaque objet est tracé
+  dans une boîte ajustée à son volume.
+
+## Plans des chapitres
+
+Les six cartes sont dessinées à la main dans `PLANS` (`src/data.js`), une lettre par
+case. Dimensions, entrée, sortie et identifiants restent ceux des sauvegardes. Une
+position enregistrée devenue un mur est déplacée vers la case libre la plus proche.
+Aucun objectif, archive ou sortie n'oblige à traverser l'eau. En Canvas, les bassins
+sont des surfaces planes ; colonnes et décors y sont des blocs de mur.
+
+## Gestes et souvenirs
+
+`Visuals.enemyPose` tire l’élan, la frappe et l’affaissement des minuteries du jeu ; WebGL2 les applique au volume (`uPose`), Canvas à la silhouette. Tout se fige donc en pause. Les yeux s’embrasent pendant l’élan ; les fissures du Pharaon signalent son ombre ouverte. Le modèle `memory` choisit l’un des quatre souvenirs par `uS0.x`.
+
+## Lumière dessinée, lumière efficace
+
+`Mechanics.LAMP`, `PROJECTOR_MODES`, `spotlight` et `steadiness` sont l’unique source de portée, d’ouverture et d’instabilité. `lightAt` (dégâts, révélation), les uniformes `uLamp`/`uProj` et les murs Canvas les lisent tous. Dans `spot()`, le cœur s’éteint exactement au bord de la zone efficace, en angle comme en distance ; au-delà, un halo huit fois plus faible adoucit le bord sans rien brûler. Sous 28 % de lien, le faisceau se coupe à l’écran et dans les effets en même temps ; avec « Réduire les flashs », les deux baissent à 80 % sans clignoter.
+
+## Miroirs et Puits
+
+`strayBeam` calcule le reflet d’un miroir mal tourné (relais, autres miroirs, murs, herses). Quatre modèles s’ajoutent : `eye`, `well`, `emblem`, `conduit`. Le repli Canvas dessine les yeux, enseignes et conduits ; la margelle y est un bloc vert-de-gris.
+
+## Récit et brèches
+
+Le plafond effondré laisse voir la nuit du 18 novembre 1926. Le Trône reste scellé,
+conformément au décret, jusqu'à l'alignement des quatre miroirs : l'aube entre alors.
+
+## Accessibilité
+
+« Réduire les flashs » supprime éclairs, magnésium plein écran et vacillements.
+« Réduction des mouvements » retire pluie, sable, poussière et animations d'objets.
+« Contraste renforcé » relève la lumière minimale et les contours. Le regard vertical
+est facultatif : aucune interaction n'en dépend.
+
+## Vérification et limites
+
+`tests/atmosphere.test.mjs` couvre météo, brèches, régulateur, bascule et sauvegarde.
+`tests/level-design.test.mjs` couvre plans, accès à pied sec, boucles et eau.
+`tests/playthrough.test.mjs` fait terminer la campagne par un joueur automatique, au
+clavier, dans les trois difficultés. Il prouve l'absence de blocage, pas l'équilibrage.
+Les shaders ont été compilés et les images contrôlées dans Chromium avec un GPU
+logiciel (SwiftShader). La fluidité sur cartes graphiques et téléphones réels, ainsi
+que Safari et Firefox, **n'ont pas été mesurés**.
+
+## Organisation du code
+
+Scripts classiques, chargés dans cet ordre par `index.html`, sans outil de
+construction. Chacun publie un seul objet `window.AZIZ_*`.
+
+| Fichier | Rôle |
+| --- | --- |
+| `texts.js` | Textes français du moteur et des menus, avec paramètres |
+| `data.js`, `mechanics.js` | Contenu des chapitres ; règles pures |
+| `visuals.js`, `atmosphere.js`, `shaders.js`, `renderer.js` | Rendu |
+| `profile.js` | Commandes, options, profil, collection |
+| `storage.js`, `audio.js`, `input.js` | Sauvegardes ; sons et voix ; périphériques |
+| `game.js` | Chapitres, menaces, rayon, affichage en jeu, repli Canvas |
+| `interface.js` | Menus, options, journal, dialogues, démarrage |
+
+Le jeu n'appelle les menus que par les quatre rappels de `AZIZ_GAME.ui`, remplis par
+`interface.js`. Les tests chargent ces mêmes fichiers (`tests/helpers/engine.mjs`).
+
+---
+
+# Repli Canvas — accessoires et ancrages
 
 Ce lot conserve le moteur Canvas2D, les cartes, les identifiants de contenu, la
-version 1.2.0 et les données de sauvegarde. `src/visuals.js` est chargé avant
-`src/game.js`. Il contient la géométrie native, son manifeste de dimensions et les
+version 1.2.0 et les données de sauvegarde. `src/visuals.js` est chargé avant le
+moteur. Il contient la géométrie native, son manifeste de dimensions et les
 fonctions `drawProp` / `drawViewmodel`. Aucun bitmap, modèle externe, bibliothèque
 ou téléchargement n'est nécessaire.
 

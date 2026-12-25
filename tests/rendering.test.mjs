@@ -1,33 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
+import { loadEngine } from './helpers/engine.mjs';
 
 // Tests Node du code de production avec un contexte Canvas espion.
 // Ils vérifient la sélection des sprites, les masques géométriques et le temps
 // de simulation. Ils ne remplacent ni un navigateur ni une validation visuelle.
-const root = new URL('../', import.meta.url);
-const [dataSource, mechanicsSource, visualsSource, gameSource] = await Promise.all(
-  ['src/data.js', 'src/mechanics.js', 'src/visuals.js', 'src/game.js'].map(path => readFile(new URL(path, root), 'utf8'))
-);
-const declarationsStart = gameSource.indexOf("  'use strict';");
-const declarationsEnd = gameSource.indexOf('  class Storage {');
-const classStart = gameSource.indexOf('  class Game {');
-const classEnd = gameSource.indexOf('  const storage = new Storage();', classStart);
-assert.ok(classStart >= 0 && classEnd > classStart, 'La classe Game doit être extraite du code de production.');
-const context = vm.createContext({ structuredClone });
-vm.runInContext('globalThis.window = globalThis;', context);
-vm.runInContext(dataSource, context);
-vm.runInContext(mechanicsSource, context);
-vm.runInContext(visualsSource, context);
-vm.runInContext(`
-  ${gameSource.slice(declarationsStart, declarationsEnd)}
-  ${gameSource.slice(classStart, classEnd)}
-  globalThis.TestGame = Game;
-`, context);
-const Game = context.TestGame;
-const Data = context.AZIZ_DATA;
-const Visuals = context.AZIZ_VISUALS;
+const { Game, Data, Visuals } = loadEngine(vm.createContext({ structuredClone }));
 
 class CanvasRecorder {
   constructor() {
@@ -52,6 +31,7 @@ class CanvasRecorder {
   clip() { this.clipRects = this.path.map(rect => ({ ...rect })); }
   createLinearGradient() { return { addColorStop() {} }; }
   createRadialGradient() { return { addColorStop() {} }; }
+  transform(...args) { this.record('transform', args); }
   translate(...args) { this.record('translate', args); }
   rotate(...args) { this.record('rotate', args); }
   scale(...args) { this.record('scale', args); }
@@ -104,7 +84,19 @@ function scene(level, player = { x: 1.5, y: 3.5, a: 0 }) {
 
 test('WD-045 : le miroir excentré reste dessiné devant un mur plus éloigné', () => {
   const level = structuredClone(Data.CHAPTERS[1]);
-  level.objects = level.objects.filter(object => object.id === 'miroirs-objective-4');
+  // Géométrie relevée lors du défaut, conservée ici depuis que le plan a été redessiné.
+  const plan = ['1111111111111111111111111',
+    '1000000000000000000000001',
+    '1001101101000011101011101',
+    '1000000000000000000000001',
+    '1001000011101111101111101',
+    '1000000000000001000100001',
+    '1000001110101111100111001',
+    '1000000000000000000000001',
+    '1011101111100111101111001',
+    '1001000000000000000000001'];
+  level.grid = plan.map(row => [...row].map(Number)); level.h = plan.length;
+  level.objects = level.objects.filter(object => object.id === 'miroirs-objective-4').map(object => ({ ...object, x: 1.5, y: 7.5 }));
   level.enemies = [];
   const game = scene(level, { x: 7.5, y: 3.5, a: 2.0535900500422257 });
   assert.equal(game.hasLineOfSight(7.5, 3.5, 1.5, 7.5), true);
@@ -371,7 +363,7 @@ test('WD-018 : la luminosité bornée est appliquée au contexte de rendu', () =
 
 function isolatedUpdate(game) {
   Object.assign(game, {
-    mode: 'playing', chapterIndex: 0, callCooldown: 0, signalCooldown: 0, hitClock: 0,
+    mode: 'playing', chapterIndex: 0, nod: { state: 'awake', clock: 0, time: 0, burst: 0, count: 0 }, callCooldown: 0, signalCooldown: 0, hitClock: 0,
     saveClock: 0, toastTimer: 0, noiseEvent: null,
     director: { grace: 0, surge: 0, pressure: 0 },
     input: { pollGamepad: () => ({ moveX: 0, moveY: 0, turn: 0, run: false }),

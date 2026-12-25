@@ -3,8 +3,8 @@
 // BEGIN GENERATED RELEASE
 const RELEASE = {
   "version": "1.2.0",
-  "revision": "r6-89a7e3853e1b",
-  "fingerprint": "89a7e3853e1b359839c3c8dcb3418b88399718e1da792b51a8de69366ba051b9",
+  "revision": "r6-b6b78d94dca1",
+  "fingerprint": "b6b78d94dca11931488a1af265e98d4bf8d8710c5cd8f5e5834372b37b05f7db",
   "files": [
     {
       "url": "/assets/aziz-giza-1926-keyart.webp",
@@ -32,35 +32,71 @@ const RELEASE = {
     },
     {
       "url": "/index.html",
-      "sha256": "79284811a8379e1914246d477b36c81214638bd0263dd9c96419ec8b773f3606"
+      "sha256": "8d9d5f3f7a92d49d575fcfd41170c36cd8c74b29a5d13076bbcc2254d173c45a"
     },
     {
       "url": "/manifest.webmanifest",
       "sha256": "53bcf9c6e821a8c6016aa6aa9142b15561b2f07abbc8d123b5f4ee21b42d170b"
     },
     {
+      "url": "/src/atmosphere.js",
+      "sha256": "acd4f68db1e26744ad1c2e5ca9cf6781ac422dc95409d100dccb8799746295dd"
+    },
+    {
+      "url": "/src/audio.js",
+      "sha256": "6809d279676997fa7c91401577c37658251dfc9db1d77419f5a887d11924cc63"
+    },
+    {
       "url": "/src/data.js",
-      "sha256": "6d8911550e7b442df59b6ce5cbebb2003cbe2f31f36f325bf92472a441fde9eb"
+      "sha256": "2395343993a1c0fc4a26f6b04a19ea73a9b7fde2ce58db5ac99a502467960280"
     },
     {
       "url": "/src/game.js",
-      "sha256": "cab148a3d676de31133fc9a4ae31035b5c715dba96e9d4a3d45739a5d14c16dd"
+      "sha256": "d302094383a6b45aaca617e78a15f4620470076f9ad022a8df3141bb972670b5"
+    },
+    {
+      "url": "/src/input.js",
+      "sha256": "db1fc1258b79d5a8844652735557925a0035d02f05a1ca43c374acf2bd636078"
+    },
+    {
+      "url": "/src/interface.js",
+      "sha256": "aac5755072093c0cde4c754ede270c569781218bca752e04f3c10dede6948810"
     },
     {
       "url": "/src/mechanics.js",
-      "sha256": "7e7301f5d99ce9be51a94660b97063c0681cc347d5feb34d7a5bc2955c88b024"
+      "sha256": "da5bc7021ea49183951ed00844f917793d0214a4f71c237e1325eeabe2dc6acd"
+    },
+    {
+      "url": "/src/profile.js",
+      "sha256": "19a1a99eac6708c6e13b9d045b3b08413f2d40de9d04b1fd0bca353cf70edd23"
     },
     {
       "url": "/src/release.js",
-      "sha256": "09b42c444474f4ff5fbc5fb345507d231250db534d9ec60b2f127bede311e1d6"
+      "sha256": "6f3e3e26a25269c1dda46b73baa42e3ea719ba155bcfbe4de78510552109ab2f"
+    },
+    {
+      "url": "/src/renderer.js",
+      "sha256": "b7aad78a3f16c67b0b713a747a4430c360202f784ce2cf1e4cd86b41e39ff138"
+    },
+    {
+      "url": "/src/shaders.js",
+      "sha256": "f09317e2dbfca537f57752e176803ad42e84ae472d7354269f2e3779a70086f9"
+    },
+    {
+      "url": "/src/storage.js",
+      "sha256": "5c53c3ca8c9d02efa3c94fcb8d78d21d09887a1bc0cf2be6a443e498e53a359f"
     },
     {
       "url": "/src/styles.css",
-      "sha256": "60a447e20fa8fb5677334da0698efa22fe2ed5e333d9348128001bf6105f99d3"
+      "sha256": "4c52ff4555045392872a7d22e8cf6a1efa150920246d72d3aa59f2be5d8a0a66"
+    },
+    {
+      "url": "/src/texts.js",
+      "sha256": "78639698bed49d17d51a23355564a51b7468188b737de5de270fd5965d101497"
     },
     {
       "url": "/src/visuals.js",
-      "sha256": "ec623e8f3deec02523e26f956e514f0d3bb080fccdc64af4451ada8e6fa19688"
+      "sha256": "792a1023f2a03b42d7de1433e7a08a7f696a625ae03bf80d2ade1a859482530d"
     }
   ]
 };
