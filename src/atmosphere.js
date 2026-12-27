@@ -136,11 +136,42 @@
 
   // Paliers de détail. `scale` : résolution interne reconstruite par l'accumulation temporelle.
   const TIERS = Object.freeze([
-    { name: 'mobile', scale: .5, steps: 7, giRays: 6, objectSteps: 36, sky: [384, 128], skySteps: 24, texture: 512, detail: 0 },
-    { name: 'standard', scale: .67, steps: 12, giRays: 10, objectSteps: 52, sky: [768, 256], skySteps: 36, texture: 1024, detail: 1 },
-    { name: 'haute', scale: .85, steps: 18, giRays: 16, objectSteps: 70, sky: [1024, 384], skySteps: 48, texture: 1024, detail: 2 },
-    { name: 'cinématique', scale: 1, steps: 28, giRays: 24, objectSteps: 90, sky: [1536, 512], skySteps: 64, texture: 2048, detail: 2 }
+    { name: 'mobile', scale: .5, steps: 7, giRays: 6, objectSteps: 36, sky: [384, 128], skySteps: 24, texture: 512, detail: 0, shadow: 0, spray: 96 },
+    { name: 'standard', scale: .67, steps: 12, giRays: 10, objectSteps: 52, sky: [768, 256], skySteps: 36, texture: 1024, detail: 1, shadow: 256, spray: 256 },
+    { name: 'haute', scale: .85, steps: 18, giRays: 16, objectSteps: 70, sky: [1024, 384], skySteps: 48, texture: 1024, detail: 2, shadow: 448, spray: 512 },
+    { name: 'cinématique', scale: 1, steps: 28, giRays: 24, objectSteps: 90, sky: [1536, 512], skySteps: 64, texture: 2048, detail: 2, shadow: 896, spray: 768 }
   ].map(Object.freeze));
+
+  /* Particules : décor seulement, jamais sauvegardées. Huit nombres par particule, envoyés tels quels au GPU :
+   * position, taille, vitesse, genre + vie restante (0,99 au départ). */
+  const SPRAY = Object.freeze({ water: 0, spark: 1, dust: 2 });
+  function createSpray(capacity = 768) {
+    const data = new Float32Array(capacity * 8), decay = new Float32Array(capacity);
+    let count = 0, seed = 1926;
+    const random = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+    return {
+      data, get count() { return count; }, random,
+      clear() { count = 0; },
+      emit(kind, x, y, z, amount, { spread = .1, speed = 1, up = 1, size = .01, life = .7, limit = capacity } = {}) {
+        for (let i = 0; i < amount && count < Math.min(limit, capacity); i++, count++) {
+          const angle = random() * Math.PI * 2, reach = Math.sqrt(random()), out = speed * (.35 + .65 * random());
+          data.set([x + Math.cos(angle) * reach * spread, y + Math.sin(angle) * reach * spread, z, size * (.6 + .8 * random()), Math.cos(angle) * out, Math.sin(angle) * out, up * (.5 + .7 * random()), kind + .99], count * 8);
+          decay[count] = .99 / (life * (.7 + .6 * random()));
+        }
+      },
+      step(dt) {
+        for (let i = 0; i < count; i++) {
+          const o = i * 8, kind = Math.floor(data[o + 7]), life = data[o + 7] - kind - decay[i] * dt, drag = Math.exp(-dt * [.4, 1.6, 3][kind]);
+          data[o + 4] *= drag; data[o + 5] *= drag; data[o + 6] = data[o + 6] * drag - [4.2, 1.3, .03][kind] * dt;
+          for (let axis = 0; axis < 3; axis++) data[o + axis] += data[o + 4 + axis] * dt;
+          if (life <= .01 || data[o + 2] < (kind === 0 ? -.05 : 0)) {
+            // La dernière particule prend la place libérée.
+            count--; data.copyWithin(o, count * 8, count * 8 + 8); decay[i] = decay[count]; i--;
+          } else data[o + 7] = kind + life;
+        }
+      }
+    };
+  }
 
   /* Régulateur : baisse la résolution interne puis le palier quand les images
    * dépassent le budget, et ne remonte qu'après une longue période stable. */
@@ -174,5 +205,5 @@
     };
   }
 
-  return Object.freeze({ WEATHER, FORECAST, TIERS, ROOF_SCALE, weatherAt, lightningAt, celestial, createRoof, createPool, createGovernor });
+  return Object.freeze({ WEATHER, FORECAST, TIERS, ROOF_SCALE, weatherAt, lightningAt, celestial, createRoof, createPool, SPRAY, createSpray, createGovernor });
 });

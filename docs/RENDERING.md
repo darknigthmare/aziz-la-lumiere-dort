@@ -17,6 +17,9 @@ bibliothèque, aucun fichier graphique supplémentaire ni téléchargement n'est
 Les noms commerciaux de moteurs désignent ici une inspiration, pas une intégration :
 AZIZ n'embarque ni Lumen, ni Nanite, ni Unreal Engine.
 
+- **Diffusion atmosphérique.** L'air du ciel est intégré en diffusion simple de Rayleigh
+  et de Mie, avec absorption de l'ozone, pour la lune puis le soleil sous l'horizon.
+  Les diffusions multiples de l'aube sont approchées par un dégradé.
 - **Ciel et nuages.** Un panorama 3D (Perlin-Worley, auto-ombrage vers la lune,
   double diffusion) est recalculé par bandes puis fondu. Le même panorama éclaire
   le temple par les brèches. Couverture, densité, vent et sable viennent de la météo.
@@ -32,6 +35,16 @@ AZIZ n'embarque ni Lumen, ni Nanite, ni Unreal Engine.
   exacte au regard, masqués par la profondeur ; le repli Canvas les masque par colonne.
 - **Volumes.** Brume, poussière, faisceaux et rayons de lune sont intégrés le long de
   la vue ; pluie et sable restent sous les brèches.
+- **Cartes d'ombre.** Les objets et menaces proches (sept au plus) sont rendus en
+  profondeur depuis la lampe et depuis le projecteur ; la pénombre s'élargit avec la
+  distance au bloqueur, et ces ombres découpent aussi les faisceaux. Murs et brèches
+  gardent leurs ombres exactes, les colonnes leur occultation analytique. Palier mobile :
+  occultation analytique seule.
+- **Diffusion sous la surface.** Lin, voile, feuilles, pétales et main tenue laissent
+  passer la lumière à contre-jour, selon leur épaisseur mesurée dans le volume.
+- **Particules instanciées.** Embruns des pas dans l'eau et de la pluie, éclats de
+  magnésium, braises, poussière : un seul appel `drawArraysInstanced`, 96 à 768
+  particules selon le palier. Décor seulement ; rien n'est sauvegardé.
 - **Diffusion des textures.** Une version 128² s'affiche aussitôt, puis les tuiles
   fines de 256² arrivent une par image. La zone suivante est préparée ensuite et les
   zones quittées sont libérées. Les matériaux sont synthétisés sur l'appareil.
@@ -58,6 +71,23 @@ AZIZ n'embarque ni Lumen, ni Nanite, ni Unreal Engine.
 - **Coût.** Une sonde sur deux est recalculée par image, les rebonds traitent les colonnes
   comme des cylindres, la brume est calculée au quart des pixels avec quatre occultants, et chaque objet est tracé
   dans une boîte ajustée à son volume.
+
+## Techniques demandées et leur état
+
+| Technique | État | Où |
+| --- | --- | --- |
+| Albédo | Déjà présent | `SURFACE` (sortie `oA`), couleurs de matière des objets, éclairage GGX |
+| GPU instancing | Ajouté pour les particules | `SPRAY_VERTEX`, `Renderer.draw` |
+| Shadow mapping | Ajouté pour les objets et menaces | `mapped`, cibles `uShadowLamp`, `uShadowProj` |
+| Diffusion atmosphérique | Ajoutée | `scatter` dans `PANORAMA` |
+| Diffusion sous la surface | Ajoutée | `through`, `objectShader`, `VIEWMODEL` |
+| Projection de particules | Ajoutée | `Atmosphere.createSpray`, `updateSpray` |
+| God rays | Déjà présents, désormais découpés par les ombres | `FOG`, `VOLUME` |
+| Tone mapping filmique | Déjà présent (courbe ACES approchée) | `FINAL`, `VIEWMODEL` |
+
+L'instanciation ne s'applique pas aux murs (un seul tracé plein écran) ni aux objets :
+chacun est un volume signé avec ses propres paramètres, et quelques dizaines d'appels suffisent.
+Ces effets n'existent qu'en WebGL2, pas dans le repli Canvas.
 
 ## Plans des chapitres
 
@@ -86,8 +116,8 @@ conformément au décret, jusqu'à l'alignement des quatre miroirs : l'aube entr
 
 ## Accessibilité
 
-« Réduire les flashs » supprime éclairs, magnésium plein écran et vacillements.
-« Réduction des mouvements » retire pluie, sable, poussière et animations d'objets.
+« Réduire les flashs » supprime éclairs, magnésium plein écran, ses éclats et vacillements.
+« Réduction des mouvements » retire pluie, sable, poussière, particules et animations d'objets.
 « Contraste renforcé » relève la lumière minimale et les contours. Le regard vertical
 est facultatif : aucune interaction n'en dépend.
 
