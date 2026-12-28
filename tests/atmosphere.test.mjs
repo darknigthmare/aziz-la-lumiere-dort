@@ -79,6 +79,33 @@ test('Régulateur : dégrade sous charge, se replie en dernier recours et respec
   assert.equal(spike.state.factor, 1, 'Un pic isolé ne change rien.');
 });
 
+test('Particules : bornées, retombent, s’éteignent et restent des nombres finis', () => {
+  const { SPRAY } = Atmosphere, spray = Atmosphere.createSpray(50);
+  spray.emit(SPRAY.water, 2, 3, 0, 500, { limit: 20 });
+  assert.equal(spray.count, 20, 'La limite du palier tient.');
+  spray.emit(SPRAY.spark, 2, 3, .5, 500);
+  assert.equal(spray.count, 50, 'La capacité tient.');
+  let highest = 0;
+  for (let frame = 0; frame < 30; frame++) {
+    spray.step(1 / 60);
+    for (let i = 0; i < spray.count; i++) {
+      const row = spray.data.subarray(i * 8, i * 8 + 8), kind = Math.floor(row[7]);
+      assert.ok(row.every(Number.isFinite) && row[7] > kind && [SPRAY.water, SPRAY.spark].includes(kind));
+      highest = Math.max(highest, row[2]);
+    }
+  }
+  assert.ok(highest > .5 && highest < 1.55, 'Les étincelles montent sans traverser le toit.');
+  for (let frame = 0; frame < 120; frame++) spray.step(1 / 60);
+  assert.equal(spray.count, 0);
+});
+
+test('Paliers : ombres et particules augmentent avec la qualité, absentes ou réduites sur mobile', () => {
+  const { TIERS } = Atmosphere;
+  assert.equal(TIERS[0].shadow, 0);
+  for (let i = 1; i < TIERS.length; i++) assert.ok(TIERS[i].shadow > TIERS[i - 1].shadow && TIERS[i].spray > TIERS[i - 1].spray);
+  assert.ok(TIERS.at(-1).spray <= Atmosphere.createSpray().data.length / 8);
+});
+
 test('Rendu 3D : chaque famille du contrat possède son volume', () => {
   const types = new Set(['exit', ...Data.CHAPTERS.flatMap(level => [...level.objects, ...level.enemies, ...level.decor, ...level.gates].map(entity => entity.type))]);
   for (const type of types) {

@@ -75,10 +75,16 @@
       this.jobs = [];
       this.materials = new Map();
       this.stats = { frames: 0, tilesStreamed: 0, setsEvicted: 0, drawn: 0, culled: 0, skyCycles: 0 };
-      gl.bindVertexArray(gl.createVertexArray());
+      this.plain = gl.createVertexArray(); this.instanced = gl.createVertexArray();
+      this.spray = Atmosphere.createSpray(); this.sprayBuffer = gl.createBuffer();
+      gl.bindVertexArray(this.instanced); gl.bindBuffer(gl.ARRAY_BUFFER, this.sprayBuffer);
+      gl.bufferData(gl.ARRAY_BUFFER, this.spray.data.byteLength, gl.DYNAMIC_DRAW);
+      for (const slot of [0, 1]) { gl.enableVertexAttribArray(slot); gl.vertexAttribPointer(slot, 4, gl.FLOAT, false, 32, slot * 16); gl.vertexAttribDivisor(slot, 1); }
+      gl.bindVertexArray(this.plain);
       gl.disable(gl.DITHER);
       for (const [name, source] of Object.entries({ panorama: Shaders.PANORAMA, noise: Shaders.NOISE, surface: Shaders.SURFACE, gi: Shaders.GI,
         scene: Shaders.SCENE, waves: Shaders.WAVES, water: Shaders.WATER, fog: Shaders.FOG, volume: Shaders.VOLUME, temporal: Shaders.TEMPORAL, bloom: Shaders.BLOOM, final: Shaders.FINAL, viewmodel: Shaders.VIEWMODEL })) this.compile(name, Shaders.FULLSCREEN, source);
+      this.compile('spray', Shaders.SPRAY_VERTEX, Shaders.SPRAY);
       this.glyphs = this.texture(gl.TEXTURE_2D, gl.RGBA8, 1024, 1024, { mips: true, linear: true });
       gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, drawGlyphs());
       gl.generateMipmap(gl.TEXTURE_2D);
@@ -185,7 +191,7 @@
       this.failed = true;
     }
 
-    draw(name, values, target, { vertices = 3, scissor = null } = {}) {
+    draw(name, values, target, { vertices = 3, scissor = null, instances = 0 } = {}) {
       const { gl } = this, entry = this.programs.get(name);
       gl.bindFramebuffer(gl.FRAMEBUFFER, target ? target.framebuffer : null);
       gl.viewport(0, 0, target ? target.width : this.canvas.width, target ? target.height : this.canvas.height);
@@ -207,7 +213,8 @@
           gl.uniform1i(location, unit++);
         }
       }
-      gl.drawArrays(vertices === 4 ? gl.TRIANGLE_STRIP : gl.TRIANGLES, 0, vertices);
+      if (instances) gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, vertices, instances);
+      else gl.drawArrays(vertices === 4 ? gl.TRIANGLE_STRIP : gl.TRIANGLES, 0, vertices);
       this.stats.drawn++;
     }
 
@@ -293,8 +300,9 @@
       this.pool = this.texture(gl.TEXTURE_2D, gl.R8, pool.width, pool.height, { linear: true });
       gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, pool.width, pool.height, gl.RED, gl.UNSIGNED_BYTE, pool.data);
       this.columns = level.grid.flatMap((row, y) => row.flatMap((cell, x) => cell === 2 ? [{ x: x + .5, y: y + .5 }] : []));
-      this.wakes = new Map(); this.sinks = {}; this.wavesTime = null; this.wavesFresh = true;
+      this.wakes = new Map(); this.sinks = {}; this.spray.clear(); this.sprayTime = null; this.flashed = 0; this.trail = null; this.wavesTime = null; this.wavesFresh = true;
       const roof = level.roof || Atmosphere.createRoof(level);
+      this.holes = roof.holes || [];
       this.roof = this.texture(gl.TEXTURE_2D, gl.RG8, roof.width, roof.height, { linear: true });
       gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, roof.width, roof.height, gl.RG, gl.UNSIGNED_BYTE, roof.data);
       gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
@@ -365,6 +373,36 @@
       return targets[this.wavesIndex].texture;
     }
 
+    // Embruns des pas dans l'eau et de la pluie, braises, éclats de magnésium, poussière des pas.
+    updateSpray(state, weather, calm, tier) {
+      const { spray } = this, { SPRAY } = Atmosphere, { level, player, sprites, elapsed } = state, limit = tier.spray;
+      const dt = Math.max(0, Math.min(.1, elapsed - (this.sprayTime ?? elapsed)));
+      this.sprayTime = elapsed;
+      if (calm) { spray.clear(); return; }
+      if (!dt) return;
+      const chance = rate => Math.floor(rate * dt + spray.random());
+      const wet = (x, y) => level.water?.[Math.floor(y)]?.[Math.floor(x)] === 1;
+      const trail = new Map();
+      for (const body of [{ id: 'player', x: player.x, y: player.y }, ...sprites.filter(sprite => sprite.enemy)]) {
+        trail.set(body.id, body);
+        const last = this.trail?.get(body.id), speed = last ? Math.min(4, Math.hypot(body.x - last.x, body.y - last.y) / dt) : 0;
+        if (body.fade > 0 && body.fade < 1) spray.emit(SPRAY.spark, body.x, body.y, body.dimensions.height * spray.random(), chance(70), { spread: .16, speed: .35, up: .9, size: .004, life: 1, limit });
+        if (speed < .15) continue;
+        if (wet(body.x, body.y)) spray.emit(SPRAY.water, body.x, body.y, -.04, chance(70 * speed), { spread: .16, speed: .30 + speed * .22, up: .75 + speed * .30, size: .0045, life: .7, limit });
+        else spray.emit(SPRAY.dust, body.x, body.y, .02, chance(5 * speed * (1 - weather.wetness)), { spread: .1, speed: .12, up: .12, size: .05, life: 1.3, limit });
+      }
+      this.trail = trail;
+      if (weather.rain > .05 && this.roofOpen > .5) for (const hole of this.holes) if (Math.hypot(hole.x - player.x, hole.y - player.y) < 7) {
+        for (let drop = chance(26 * weather.rain); drop > 0; drop--) {
+          const angle = spray.random() * Math.PI * 2, reach = Math.sqrt(spray.random()) * .85, x = hole.x + Math.cos(angle) * hole.rx * reach, y = hole.y + Math.sin(angle) * hole.ry * reach;
+          if (level.grid[Math.floor(y)]?.[Math.floor(x)] === 0) spray.emit(SPRAY.water, x, y, wet(x, y) ? -.04 : .01, 3, { spread: .01, speed: .35, up: .75, size: .004, life: .35, limit });
+        }
+      }
+      if (state.flashTime > this.flashed && !state.options.reduceFlashes) spray.emit(SPRAY.spark, player.x + Math.cos(player.a) * .8, player.y + Math.sin(player.a) * .8, .55, 60, { spread: .05, speed: 1.5, up: 1, size: .0028, life: .8, limit });
+      this.flashed = state.flashTime;
+      spray.step(dt);
+    }
+
     ready() {
       return !this.failed && this.compiling.length === 0;
     }
@@ -423,7 +461,7 @@
         uGlowColor: pack(24, a => glows.forEach((s, i) => a.set(linear(s.color).map(value => value * s.glow), i * 3))),
         uMatA: material.a, uMatB: material.b, uWet: weather.wetness, uRain: weather.rain, uSand: weather.dust, uDetail: tier.detail, uContrast: options.highContrast ? 3.2 : 1,
         uWindDir: wind, uWind: weather.wind, uFrame: this.frame % 1024, uDark: state.dark ? 1 : 0,
-        uRayN: rays.length, uRayA: pack(40, a => rays.forEach(({ from }, i) => a.set([from.x, from.y, from.z, power], i * 4))), uRayB: pack(40, a => rays.forEach(({ to }, i) => a.set([to.x, to.y, to.z, 0], i * 4)))
+        uShadowLamp: this.map, uShadowProj: this.map, uShadowView: [1, 1, 0, 0], uOccMap: 0, uShadowPass: 0, uRayN: rays.length, uRayA: pack(40, a => rays.forEach(({ from }, i) => a.set([from.x, from.y, from.z, power], i * 4))), uRayB: pack(40, a => rays.forEach(({ to }, i) => a.set([to.x, to.y, to.z, 0], i * 4)))
       };
 
       // 1. Éclairage indirect. Le cache converge avant la première image d'une zone.
@@ -440,6 +478,24 @@
       if (passes % 2 === 0) { const other = gi === giTargets[0] ? giTargets[1] : giTargets[0]; this.draw('gi', { uGi0: gi.textures[0], uGi1: gi.textures[1], uRays: tier.giRays, uGiBlend: .25, uFrame: this.frame % 1024 + 7.7 }, other); gi = other; }
       this.giWarm = Math.max(0, this.giWarm - passes);
       this.shared.uGi0 = gi.textures[0]; this.shared.uGi1 = gi.textures[1];
+
+      // Cartes d'ombre des objets, vues de la lampe et du projecteur. Sans carte, l'occultation analytique suffit.
+      const size = tier.shadow, half = [AZIZ_MECHANICS.LAMP.cone, projector.cone].map(cone => .5 / Math.tan(Math.min(1.05, cone * 1.5)));
+      let mapped = 0;
+      if (size) {
+        const casters = occluders.map((sprite, index) => ({ sprite, index })).filter(({ sprite }) => sprite.type && !(sprite.fade > 0));
+        gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true);
+        ['uShadowLamp', 'uShadowProj'].forEach((name, light) => {
+          const map = this.target(name, size, size, { depth: true, format: gl.R32F });
+          gl.bindFramebuffer(gl.FRAMEBUFFER, map.framebuffer); gl.disable(gl.SCISSOR_TEST); gl.clearColor(60, 0, 0, 0); gl.clearDepth(1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+          this.shared.uShadowLamp = this.shared.uShadowProj = this.map; // jamais lire la carte en cours d'écriture
+          if (light === 0 && !this.shared.uLamp[0] || light === 1 && !this.shared.uProj[0]) return;
+          for (const { sprite, index } of casters) if (this.drawObject(sprite, state, tier, map, 1, { position: light ? this.shared.uProjPos : this.shared.uLampPos, focal: half[light], slope, size })) mapped |= 1 << index;
+        });
+        for (const name of ['uShadowLamp', 'uShadowProj']) this.shared[name] = this.targets.get(name).texture;
+        gl.disable(gl.DEPTH_TEST);
+      }
+      Object.assign(this.shared, { uShadowView: [half[0], half[1], slope, size], uOccMap: mapped });
       this.shared.uResolution = [w, h];
 
       // 2. Temple, puis volumes des accessoires et menaces.
@@ -464,6 +520,14 @@
       const fog = this.target('fog', Math.ceil(w / 2), Math.ceil(h / 2)), volume = this.target('volume', w, h);
       this.draw('fog', { uScene: surface.texture, uSteps: tier.steps, uFogDensity: .018 + weather.fog * .06, uOccN: Math.min(4, occluders.length) }, fog);
       this.draw('volume', { uScene: surface.texture, uFog: fog.texture, uParticles: calm ? 0 : 1 }, volume);
+      this.updateSpray(state, weather, calm, tier);
+      if (this.spray.count) {
+        gl.bindVertexArray(this.instanced); gl.bindBuffer(gl.ARRAY_BUFFER, this.sprayBuffer);
+        gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.spray.data, 0, this.spray.count * 8);
+        gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
+        this.draw('spray', { uScene: surface.texture }, volume, { vertices: 4, instances: this.spray.count });
+        gl.disable(gl.BLEND); gl.bindVertexArray(this.plain);
+      }
 
       // 4. Accumulation temporelle à la résolution de sortie.
       const history = this.target(`history${this.frame & 1}`, width, height), output = this.target(`history${1 - (this.frame & 1)}`, width, height);
@@ -489,24 +553,35 @@
       return this.canvas;
     }
 
-    drawObject(sprite, state, tier, scene, factor) {
+    drawObject(sprite, state, tier, scene, factor, light = null) {
       const { camera, player, options } = state, { dimensions } = sprite;
       const flora = type => type === 'lotus' || type === 'papyrus' || type === 'conduit';
-      if (sprite.hidden || flora(sprite.type) && sprite.distance < .34 || sprite.scale * dimensions.height * factor < 2) return false;
+      if (sprite.hidden && !light || flora(sprite.type) && sprite.distance < .34 || sprite.scale * dimensions.height * factor < 2) return false;
       const type = Shaders.family(sprite.type), padX = sprite.scale * (dimensions.width * (flora(sprite.type) ? .5 : .22) + .05), padY = sprite.scale * (flora(sprite.type) ? .45 : dimensions.height * .14 + .05);
       const x = value => value / camera.width * 2 - 1, y = value => 1 - value / camera.height * 2;
       // Une menace descend dans le bassin au lieu de marcher sur l'eau.
       const wading = sprite.enemy && state.level.water?.[Math.floor(sprite.y)]?.[Math.floor(sprite.x)] ? .16 : 0;
-      const sunk = (this.sinks[sprite.id] ?? wading) + (wading - (this.sinks[sprite.id] ?? wading)) * .12;
-      if (sprite.enemy) this.sinks[sprite.id] = sunk;
+      const sunk = light ? this.sinks[sprite.id] ?? wading : (this.sinks[sprite.id] ?? wading) + (wading - (this.sinks[sprite.id] ?? wading)) * .12;
+      if (sprite.enemy && !light) this.sinks[sprite.id] = sunk;
       const pose = sprite.enemy ? Visuals.enemyPose(sprite, AZIZ_DATA.THREATS[sprite.type].strike) : null;
       const reach = pose && pose.raise + pose.lunge + pose.slump > 0 ? .3 : 0;
       const radial = ['pylon', 'bell', 'echo', 'oil'].includes(type);
       const pixels = sprite.scale * dimensions.height * factor;
       // LOD : le nombre de pas suit la taille à l'écran, les détails secondaires disparaissent au loin.
-      const steps = Math.round(Math.max(28, Math.min(tier.objectSteps * 1.2, 24 + pixels * .32)));
+      const steps = light ? 40 : Math.round(Math.max(28, Math.min(tier.objectSteps * 1.2, 24 + pixels * .32)));
+      let rect = null;
+      if (light) {
+        // Même volume, vu de la lumière : boîte projetée large, sans détail ni couleur.
+        const { position: at, focal, slope } = light, forward = this.shared.uFwd, dx = sprite.x - at[0], dy = sprite.y - at[1], z = dx * forward[0] + dy * forward[1], radius = dimensions.width * .62 + .12 + reach * .6;
+        if (z + radius < .12) return false;
+        const near = Math.max(.12, z - radius), side = -dx * forward[1] + dy * forward[0], tall = dimensions.height * 1.25 + reach;
+        const px = value => Math.max(-1, Math.min(1, value * focal * 2)), py = value => Math.max(-1, Math.min(1, (value - slope) * focal * 2));
+        rect = [px(Math.min((side - radius) / near, (side - radius) / (z + radius))), py(Math.min((-at[2] - .2) / near, (-at[2] - .2) / (z + radius))), px(Math.max((side + radius) / near, (side + radius) / (z + radius))), py(Math.max((tall - at[2]) / near, (tall - at[2]) / (z + radius)))];
+        if (rect[0] >= rect[2] || rect[1] >= rect[3]) return false;
+      }
       this.draw(`object:${type}`, {
-        uRect: [x(sprite.left - padX), y(sprite.baseY + padY + sprite.scale * sunk), x(sprite.right + padX), y(sprite.top - padY - sprite.scale * dimensions.height * (pose?.raise && pose.stretch > .5 ? .9 : reach))],
+        ...(light ? { uShadowPass: 1, uCam: light.position, uView: [1, 1, light.focal, .5 + light.slope * light.focal], uResolution: [light.size, light.size], uJitter: [0, 0] } : {}),
+        uRect: rect || [x(sprite.left - padX), y(sprite.baseY + padY + sprite.scale * sunk), x(sprite.right + padX), y(sprite.top - padY - sprite.scale * dimensions.height * (pose?.raise && pose.stretch > .5 ? .9 : reach))],
         uFade: sprite.fade || 0, uObject: [sprite.x, sprite.y, sprite.type === 'lotus' ? -.06 : sprite.type === 'papyrus' ? -.10 : -sunk, 0], uHeight: dimensions.height * (pose?.raise && pose.stretch > .5 ? 1.9 : 1 + reach * .6), uPose: pose ? [pose.raise, pose.lunge, pose.slump, sprite.exposed ? 1 : type === 'pharaoh' && state.objectiveComplete ? -1 : 0] : [0, 0, 0, 0], uHalf: [dimensions.width * .62 + .06 + reach * .5, reach ? .85 : type === 'jackal' ? .46 : type === 'guardian' || type === 'well' ? .48 : flora(type) ? dimensions.width * .62 : .30],
         uYaw: Number.isFinite(sprite.facing) ? sprite.facing : radial ? sprite.x * 1.7 : Math.atan2(player.y - sprite.y, player.x - sprite.x), uAccent: linear(sprite.enemy ? '#a8602c' : sprite.color),
         uS0: [type === 'memory' || type === 'pylon' ? sprite.sequenceSlot : sprite.orientation || 0, sprite.revealed ? sprite.targetOrientation || 0 : -1, sprite.done && !['archive', 'oil', 'flash'].includes(sprite.type) ? 1 : 0, sprite.active ? 1 : 0],

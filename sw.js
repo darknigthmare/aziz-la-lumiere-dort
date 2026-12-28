@@ -3,8 +3,8 @@
 // BEGIN GENERATED RELEASE
 const RELEASE = {
   "version": "1.2.0",
-  "revision": "r6-b6b78d94dca1",
-  "fingerprint": "b6b78d94dca11931488a1af265e98d4bf8d8710c5cd8f5e5834372b37b05f7db",
+  "revision": "r6-16e4b66f2945",
+  "fingerprint": "16e4b66f29458739739c949bd2496dec10cbcd3b68d9f68314a181198762588d",
   "files": [
     {
       "url": "/assets/aziz-giza-1926-keyart.webp",
@@ -40,7 +40,7 @@ const RELEASE = {
     },
     {
       "url": "/src/atmosphere.js",
-      "sha256": "acd4f68db1e26744ad1c2e5ca9cf6781ac422dc95409d100dccb8799746295dd"
+      "sha256": "eb16cc5f0ad8c58156d1b8cd770b575b94683063b77fed63141fa5f22c44f579"
     },
     {
       "url": "/src/audio.js",
@@ -72,15 +72,15 @@ const RELEASE = {
     },
     {
       "url": "/src/release.js",
-      "sha256": "6f3e3e26a25269c1dda46b73baa42e3ea719ba155bcfbe4de78510552109ab2f"
+      "sha256": "20ac4040f78e86041389543b269faea5fdd2866bd1931ef064c8d75840d179c2"
     },
     {
       "url": "/src/renderer.js",
-      "sha256": "b7aad78a3f16c67b0b713a747a4430c360202f784ce2cf1e4cd86b41e39ff138"
+      "sha256": "94fe1b1ff91d05990530cf61f0b28b8a8d01292296d4faf6d2e3733fdfd52b9e"
     },
     {
       "url": "/src/shaders.js",
-      "sha256": "f09317e2dbfca537f57752e176803ad42e84ae472d7354269f2e3779a70086f9"
+      "sha256": "6420f4c3cb35f5fa4f55671ee4618230e94484f3cb00088e1e92ecc8b74d13bf"
     },
     {
       "url": "/src/storage.js",

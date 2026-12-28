@@ -1,2 +1,2 @@
 // Genere par npm run release:prepare.
-window.AZIZ_RELEASE = Object.freeze({"version":"1.2.0","revision":"r6-b6b78d94dca1","fingerprint":"b6b78d94dca11931488a1af265e98d4bf8d8710c5cd8f5e5834372b37b05f7db"});
+window.AZIZ_RELEASE = Object.freeze({"version":"1.2.0","revision":"r6-16e4b66f2945","fingerprint":"16e4b66f29458739739c949bd2496dec10cbcd3b68d9f68314a181198762588d"});
